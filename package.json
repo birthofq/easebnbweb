@@ -1,0 +1,23 @@
+{
+  "name": "easebnbweb",
+  "version": "1.0.0",
+  "description": "hospitality app",
+  "keywords": [
+    "airbnb"
+  ],
+  "homepage": "https://github.com/birthofq/easebnbweb#readme",
+  "bugs": {
+    "url": "https://github.com/birthofq/easebnbweb/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/birthofq/easebnbweb.git"
+  },
+  "license": "MIT",
+  "author": "Nonso John",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  }
+}
