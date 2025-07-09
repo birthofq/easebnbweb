@@ -1,3 +1,3 @@
-# Airbnb Clone
+# Easebnb
 
-This is a full-stack Airbnb clone project. The folder structure is set up for both frontend and backend development.
+This is a full-stack Easebnb project. The folder structure is set up for both frontend and backend development.
