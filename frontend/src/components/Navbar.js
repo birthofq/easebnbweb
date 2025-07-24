@@ -15,7 +15,7 @@ const Navbar = () => {
     <nav className='navbar'>
       <div className='nav-container'>
         <Link to='/' className='nav-logo'>
-          StayBooker
+          Khmophy
         </Link>
 
         <div className='nav-menu'>

@@ -3,32 +3,41 @@ import { useNavigate } from 'react-router-dom';
 import { useProperty } from '../context/PropertyContext';
 
 const AddProperty = () => {
-  const navigate = useNavigate();
-  const { createProperty } = useProperty();
   const [formData, setFormData] = useState({
     title: '',
     description: '',
-    propertyType: '',
-    price: '',
     location: {
       address: '',
       city: '',
       country: '',
+      coordinates: {
+        lat: 0,
+        lng: 0,
+      },
     },
+    price: '',
     capacity: {
       guests: '',
       bedrooms: '',
       bathrooms: '',
     },
+    propertyType: '',
     amenities: [],
-    rules: [],
     images: [],
+    rules: [],
+    availability: [],
   });
-  const [loading, setLoading] = useState(false);
+  const [amenityInput, setAmenityInput] = useState('');
+  const [ruleInput, setRuleInput] = useState('');
+  const [imageInput, setImageInput] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const { createProperty } = useProperty();
+  const navigate = useNavigate();
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+
     if (name.includes('.')) {
       const [parent, child] = name.split('.');
       setFormData((prev) => ({
@@ -36,6 +45,15 @@ const AddProperty = () => {
         [parent]: {
           ...prev[parent],
           [child]: value,
+        },
+      }));
+    } else if (name.includes('capacity.')) {
+      const field = name.split('.')[1];
+      setFormData((prev) => ({
+        ...prev,
+        capacity: {
+          ...prev.capacity,
+          [field]: value,
         },
       }));
     } else {
@@ -46,15 +64,54 @@ const AddProperty = () => {
     }
   };
 
-  const handleArrayChange = (e, field) => {
-    const { value } = e.target;
-    const items = value
-      .split(',')
-      .map((item) => item.trim())
-      .filter((item) => item);
+  const addAmenity = () => {
+    if (amenityInput.trim()) {
+      setFormData((prev) => ({
+        ...prev,
+        amenities: [...prev.amenities, amenityInput.trim()],
+      }));
+      setAmenityInput('');
+    }
+  };
+
+  const removeAmenity = (index) => {
     setFormData((prev) => ({
       ...prev,
-      [field]: items,
+      amenities: prev.amenities.filter((_, i) => i !== index),
+    }));
+  };
+
+  const addRule = () => {
+    if (ruleInput.trim()) {
+      setFormData((prev) => ({
+        ...prev,
+        rules: [...prev.rules, ruleInput.trim()],
+      }));
+      setRuleInput('');
+    }
+  };
+
+  const removeRule = (index) => {
+    setFormData((prev) => ({
+      ...prev,
+      rules: prev.rules.filter((_, i) => i !== index),
+    }));
+  };
+
+  const addImage = () => {
+    if (imageInput.trim()) {
+      setFormData((prev) => ({
+        ...prev,
+        images: [...prev.images, imageInput.trim()],
+      }));
+      setImageInput('');
+    }
+  };
+
+  const removeImage = (index) => {
+    setFormData((prev) => ({
+      ...prev,
+      images: prev.images.filter((_, i) => i !== index),
     }));
   };
 
@@ -63,38 +120,40 @@ const AddProperty = () => {
     setError('');
     setLoading(true);
 
-    try {
-      const propertyData = {
-        ...formData,
-        price: parseFloat(formData.price),
-        capacity: {
-          guests: parseInt(formData.capacity.guests),
-          bedrooms: parseInt(formData.capacity.bedrooms),
-          bathrooms: parseInt(formData.capacity.bathrooms),
-        },
-      };
+    // Convert string numbers to actual numbers
+    const propertyData = {
+      ...formData,
+      price: parseFloat(formData.price),
+      capacity: {
+        guests: parseInt(formData.capacity.guests),
+        bedrooms: parseInt(formData.capacity.bedrooms),
+        bathrooms: parseInt(formData.capacity.bathrooms),
+      },
+    };
 
-      await createProperty(propertyData);
+    const result = await createProperty(propertyData);
+
+    if (result.success) {
       navigate('/dashboard');
-    } catch (error) {
-      setError(error.response?.data?.message || 'Failed to create property');
-    } finally {
-      setLoading(false);
+    } else {
+      setError(result.error);
     }
+
+    setLoading(false);
   };
 
   return (
     <div className='add-property'>
       <div className='page-header'>
         <h1>Add New Property</h1>
-        <p>List your property and start earning</p>
+        <p>List your space and start earning</p>
       </div>
 
       <form onSubmit={handleSubmit} className='property-form'>
         {error && <div className='error-message'>{error}</div>}
 
         <div className='form-section'>
-          <h3>Basic Information</h3>
+          <h2>Basic Information</h2>
 
           <div className='form-group'>
             <label htmlFor='title'>Property Title</label>
@@ -129,7 +188,7 @@ const AddProperty = () => {
               onChange={handleChange}
               required
             >
-              <option value=''>Select Type</option>
+              <option value=''>Select type</option>
               <option value='apartment'>Apartment</option>
               <option value='house'>House</option>
               <option value='villa'>Villa</option>
@@ -137,24 +196,10 @@ const AddProperty = () => {
               <option value='loft'>Loft</option>
             </select>
           </div>
-
-          <div className='form-group'>
-            <label htmlFor='price'>Price per Night ($)</label>
-            <input
-              type='number'
-              id='price'
-              name='price'
-              value={formData.price}
-              onChange={handleChange}
-              min='0'
-              step='0.01'
-              required
-            />
-          </div>
         </div>
 
         <div className='form-section'>
-          <h3>Location</h3>
+          <h2>Location</h2>
 
           <div className='form-group'>
             <label htmlFor='address'>Address</label>
@@ -196,7 +241,20 @@ const AddProperty = () => {
         </div>
 
         <div className='form-section'>
-          <h3>Capacity</h3>
+          <h2>Pricing & Capacity</h2>
+
+          <div className='form-group'>
+            <label htmlFor='price'>Price per night ($)</label>
+            <input
+              type='number'
+              id='price'
+              name='price'
+              value={formData.price}
+              onChange={handleChange}
+              min='1'
+              required
+            />
+          </div>
 
           <div className='form-row'>
             <div className='form-group'>
@@ -220,7 +278,7 @@ const AddProperty = () => {
                 name='capacity.bedrooms'
                 value={formData.capacity.bedrooms}
                 onChange={handleChange}
-                min='0'
+                min='1'
                 required
               />
             </div>
@@ -233,7 +291,7 @@ const AddProperty = () => {
                 name='capacity.bathrooms'
                 value={formData.capacity.bathrooms}
                 onChange={handleChange}
-                min='0'
+                min='1'
                 required
               />
             </div>
@@ -241,45 +299,90 @@ const AddProperty = () => {
         </div>
 
         <div className='form-section'>
-          <h3>Amenities</h3>
-          <div className='form-group'>
-            <label htmlFor='amenities'>Amenities (comma-separated)</label>
+          <h2>Images</h2>
+          <div className='dynamic-input-group'>
             <input
-              type='text'
-              id='amenities'
-              value={formData.amenities.join(', ')}
-              onChange={(e) => handleArrayChange(e, 'amenities')}
-              placeholder='WiFi, Kitchen, Parking, Pool, etc.'
+              type='url'
+              value={imageInput}
+              onChange={(e) => setImageInput(e.target.value)}
+              placeholder='Enter image URL'
             />
+            <button type='button' onClick={addImage}>
+              Add Image
+            </button>
+          </div>
+
+          <div className='tags-list'>
+            {formData.images.map((image, index) => (
+              <div key={index} className='tag-item'>
+                <img
+                  src={image}
+                  alt={`Property ${index + 1}`}
+                  className='image-preview'
+                />
+                <button type='button' onClick={() => removeImage(index)}>
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 
         <div className='form-section'>
-          <h3>House Rules</h3>
-          <div className='form-group'>
-            <label htmlFor='rules'>House Rules (comma-separated)</label>
+          <h2>Amenities</h2>
+          <div className='dynamic-input-group'>
             <input
               type='text'
-              id='rules'
-              value={formData.rules.join(', ')}
-              onChange={(e) => handleArrayChange(e, 'rules')}
-              placeholder='No smoking, No pets, Quiet hours after 10 PM, etc.'
+              value={amenityInput}
+              onChange={(e) => setAmenityInput(e.target.value)}
+              placeholder='Enter amenity'
             />
+            <button type='button' onClick={addAmenity}>
+              Add Amenity
+            </button>
+          </div>
+
+          <div className='tags-list'>
+            {formData.amenities.map((amenity, index) => (
+              <div key={index} className='tag-item'>
+                <span>{amenity}</span>
+                <button type='button' onClick={() => removeAmenity(index)}>
+                  ×
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 
-        <div className='form-actions'>
-          <button type='submit' disabled={loading} className='submit-btn'>
-            {loading ? 'Creating Property...' : 'Create Property'}
-          </button>
-          <button
-            type='button'
-            onClick={() => navigate('/dashboard')}
-            className='cancel-btn'
-          >
-            Cancel
-          </button>
+        <div className='form-section'>
+          <h2>House Rules</h2>
+          <div className='dynamic-input-group'>
+            <input
+              type='text'
+              value={ruleInput}
+              onChange={(e) => setRuleInput(e.target.value)}
+              placeholder='Enter house rule'
+            />
+            <button type='button' onClick={addRule}>
+              Add Rule
+            </button>
+          </div>
+
+          <div className='tags-list'>
+            {formData.rules.map((rule, index) => (
+              <div key={index} className='tag-item'>
+                <span>{rule}</span>
+                <button type='button' onClick={() => removeRule(index)}>
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
+
+        <button type='submit' disabled={loading} className='submit-btn'>
+          {loading ? 'Creating Property...' : 'Create Property'}
+        </button>
       </form>
     </div>
   );
