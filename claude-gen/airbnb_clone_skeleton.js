@@ -649,7 +649,7 @@ const Navbar = () => {
     <nav className="navbar">
       <div className="nav-container">
         <Link to="/" className="nav-logo">
-          StayBooker
+          EaseStay
         </Link>
         
         <div className="nav-menu">
@@ -1373,7 +1373,7 @@ const Login = () => {
   return (
     <div className="auth-container">
       <div className="auth-form">
-        <h2>Login to StayBooker</h2>
+        <h2>Login to EaseStay</h2>
         
         {error && <div className="error-message">{error}</div>}
         
@@ -1472,7 +1472,7 @@ const Register = () => {
   return (
     <div className="auth-container">
       <div className="auth-form">
-        <h2>Join StayBooker</h2>
+        <h2>Join EaseStay</h2>
         
         {error && <div className="error-message">{error}</div>}
         

@@ -32,6 +32,7 @@ body {
   justify-content: space-between;
   align-items: center;
   height: 70px;
+  position: relative;
 }
 
 .nav-logo {
@@ -45,6 +46,7 @@ body {
   display: flex;
   align-items: center;
   gap: 30px;
+  transition: all 0.3s ease;
 }
 
 .nav-link {
@@ -64,11 +66,127 @@ body {
   cursor: pointer;
   font-size: 1rem;
   font-weight: 500;
+  color: #333;
+  transition: color 0.3s;
+}
+
+.nav-button:hover {
+  color: #ff5a5f;
 }
 
 .nav-user {
   color: #666;
   font-weight: 500;
+}
+
+/* ===== HAMBURGER MENU STYLES ===== */
+.hamburger {
+  display: none;
+  flex-direction: column;
+  cursor: pointer;
+  padding: 5px;
+  z-index: 1001;
+}
+
+.hamburger span {
+  width: 25px;
+  height: 3px;
+  background-color: #333;
+  margin: 3px 0;
+  transition: 0.3s;
+  border-radius: 2px;
+}
+
+.hamburger.active span:nth-child(1) {
+  transform: rotate(-45deg) translate(-5px, 6px);
+}
+
+.hamburger.active span:nth-child(2) {
+  opacity: 0;
+}
+
+.hamburger.active span:nth-child(3) {
+  transform: rotate(45deg) translate(-5px, -6px);
+}
+
+/* Mobile Menu Overlay */
+.mobile-menu-overlay {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 999;
+}
+
+.mobile-menu-overlay.active {
+  display: block;
+}
+
+/* ===== RESPONSIVE NAVBAR ===== */
+@media screen and (max-width: 768px) {
+  .hamburger {
+    display: flex;
+  }
+
+  .nav-menu {
+    position: fixed;
+    top: 70px;
+    right: -100%;
+    width: 280px;
+    height: calc(100vh - 70px);
+    background: white;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 30px 20px;
+    gap: 20px;
+    box-shadow: -2px 0 10px rgba(0, 0, 0, 0.1);
+    overflow-y: auto;
+  }
+
+  .nav-menu.active {
+    right: 0;
+  }
+
+  .nav-link,
+  .nav-button,
+  .nav-user {
+    width: 100%;
+    padding: 15px 0;
+    border-bottom: 1px solid #eee;
+    font-size: 1.1rem;
+  }
+
+  .nav-button {
+    text-align: left;
+    background: none;
+    border: none;
+  }
+
+  .nav-user {
+    border-bottom: none;
+    margin-top: auto;
+    padding-top: 20px;
+    color: #ff5a5f;
+    font-weight: 600;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .nav-container {
+    padding: 0 15px;
+  }
+
+  .nav-logo {
+    font-size: 1.5rem;
+  }
+
+  .nav-menu {
+    width: 100%;
+    right: -100%;
+  }
 }
 
 /* ===== HOME PAGE STYLES ===== */
@@ -405,6 +523,13 @@ body {
   margin-bottom: 40px;
 }
 
+@media screen and (max-width: 768px) {
+  .property-content {
+    display: flex;
+    flex-direction:column;
+  }
+}
+
 .property-info h2 {
   font-size: 1.8rem;
   margin-bottom: 20px;
@@ -452,6 +577,7 @@ body {
 
 .booking-card {
   background: white;
+  margin-bottom: 15px;
   padding: 30px;
   border-radius: 12px;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
@@ -674,6 +800,12 @@ body {
   margin-bottom: 40px;
 }
 
+@media screen and (max-width: 768px) {
+  .dashboard-header {
+    text-align: center;
+  }
+}
+
 .dashboard-header h1 {
   font-size: 2.5rem;
   margin-bottom: 10px;
@@ -738,6 +870,12 @@ body {
   border: 1px solid #eee;
   border-radius: 8px;
   margin-bottom: 15px;
+  flex-wrap: wrap;
+}
+@media screen and (max-width: 768px) {
+  .booking-status {
+    margin-top: 10px;
+  }
 }
 
 .booking-property h4 {
@@ -798,6 +936,12 @@ body {
   margin-bottom: 40px;
 }
 
+@media screen and (max-width: 768px) {
+  .page-header {
+    flex-direction: column;
+  }
+}
+
 .page-header h1 {
   font-size: 2.5rem;
   color: #333;
@@ -814,5 +958,270 @@ body {
   background: white;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0;
+  transition: all 0.3s;
+}
+
+.filter-buttons button.active {
+  background: #FE734A;
+  color: white;
+}
+
+/* ===== ADD PROPERTY PAGE STYLES ===== */
+.add-property {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 20px;
+  background-color: #f8f9fa;
+  min-height: calc(100vh - 70px);
+}
+
+.add-property .page-header {
+  text-align: center;
+  margin-bottom: 40px;
+  padding: 40px 20px;
+  background: linear-gradient(135deg, #ff5a5f 0%, #ff7875 100%);
+  color: white;
+  border-radius: 12px;
+}
+
+.add-property .page-header h1 {
+  font-size: 2.5rem;
+  margin-bottom: 10px;
+  font-weight: bold;
+  color: white;
+}
+
+.add-property .page-header p {
+  font-size: 1.2rem;
+  opacity: 0.9;
+}
+
+/* Property Form Styles */
+.property-form {
+  background: white;
+  padding: 40px;
+  border-radius: 12px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.form-section {
+  margin-bottom: 40px;
+  padding-bottom: 30px;
+  border-bottom: 1px solid #eee;
+}
+
+.form-section:last-of-type {
+  border-bottom: none;
+  margin-bottom: 30px;
+}
+
+.form-section h2 {
+  font-size: 1.5rem;
+  color: #333;
+  margin-bottom: 25px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #ff5a5f;
+  display: inline-block;
+}
+
+/* Error Message */
+*.error-message {
+  background: #f8d7da;
+  color: #721c24;
+  padding: 12px 20px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  border: 1px solid #f5c6cb;
+  font-weight: 500;
+}
+
+/* Dynamic Input Groups */
+.dynamic-input-group {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  align-items: end;
+}
+
+.dynamic-input-group input {
+  flex: 1;
+  padding: 12px;
+  border: 2px solid #ddd;
+  border-radius: 8px;
+  font-size: 1rem;
+  transition: border-color 0.3s;
+}
+
+.dynamic-input-group input:focus {
+  outline: none;
+  border-color: #ff5a5f;
+}
+
+.dynamic-input-group button {
+  padding: 12px 20px;
+  background: #ff5a5f;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.3s;
+  white-space: nowrap;
+}
+
+.dynamic-input-group button:hover {
+  background: #e04348;
+}
+
+/* Tags List */
+.tags-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.tag-item {
+  display: flex;
+  align-items: center;
+  background: #f8f9fa;
+  padding: 8px 12px;
+  border-radius: 20px;
+  border: 1px solid #ddd;
+  gap: 8px;
+}
+
+.tag-item span {
+  color: #333;
+  font-size: 0.9rem;
+}
+
+.tag-item button {
+  background: #ff5a5f;
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: bold;
+  transition: background 0.3s;
+}
+
+.tag-item button:hover {
+  background: #e04348;
+}
+
+/* Image Preview */
+.image-preview {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid #ddd;
+}
+
+.tag-item:has(.image-preview) {
+  padding: 5px 12px 5px 5px;
+  align-items: center;
+}
+
+.tag-item:has(.image-preview) button {
+  background: #dc3545;
+  padding: 4px 8px;
+  border-radius: 4px;
+  width: auto;
+  height: auto;
+  font-size: 0.8rem;
+}
+
+.tag-item:has(.image-preview) button:hover {
+  background: #c82333;
+}
+
+/* Submit Button */
+.submit-btn {
+  width: 100%;
+  padding: 15px;
+  background: #ff5a5f;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.3s;
+  margin-top: 20px;
+}
+
+.submit-btn:hover:not(:disabled) {
+  background: #e04348;
+}
+
+.submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .add-property {
+    padding: 15px;
+  }
+  
+  .property-form {
+    padding: 25px;
+  }
+  
+  .add-property .page-header {
+    padding: 30px 20px;
+  }
+  
+  .add-property .page-header h1 {
+    font-size: 2rem;
+  }
+  
+  .add-property .page-header p {
+    font-size: 1rem;
+  }
+  
+  .form-row {
+    flex-direction: column;
+  }
+  
+  .dynamic-input-group {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .dynamic-input-group button {
+    margin-top: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .add-property {
+    padding: 10px;
+  }
+  
+  .property-form {
+    padding: 20px;
+  }
+  
+  .form-section h2 {
+    font-size: 1.3rem;
+  }
+  
+  .tags-list {
+    gap: 8px;
+  }
+  
+  .tag-item {
+    font-size: 0.85rem;
+    padding: 6px 10px;
+  }
 }

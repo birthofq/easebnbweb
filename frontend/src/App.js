@@ -20,6 +20,7 @@ function App() {
         <Router>
           <div className='App'>
             <Navbar />
+            <div class="mobile-menu-overlay"></div>
             <Routes>
               <Route path='/' element={<Home />} />
               <Route path='/login' element={<Login />} />

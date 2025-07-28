@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
+import { useProperty } from '../context/PropertyContext';
 
 const Dashboard = () => {
   const { user } = useAuth();
@@ -11,6 +12,7 @@ const Dashboard = () => {
   });
   const [recentBookings, setRecentBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const { fetchProperties, properties } = useProperty();
 
   useEffect(() => {
     loadDashboardData();
@@ -22,6 +24,7 @@ const Dashboard = () => {
       const hostBookingsResponse = await axios.get(
         '/api/bookings/host-bookings'
       );
+      fetchProperties();
 
       setRecentBookings(bookingsResponse.data.slice(0, 5));
 
@@ -34,7 +37,7 @@ const Dashboard = () => {
 
       setStats({
         totalBookings,
-        totalProperties: 0, // You can fetch this from properties endpoint
+        totalProperties: properties.filter((p) => p.host._id === user.id).length,
         totalRevenue,
       });
     } catch (error) {
