@@ -1,0 +1,433 @@
+const express = require('express');
+const Booking = require('../models/Booking');
+const Property = require('../models/Property');
+const {
+  auth,
+  isPropertyHost,
+  preventSelfBooking,
+} = require('../middleware/auth');
+const router = express.Router();
+
+// Create booking (enhanced with auto-approval check)
+router.post('/', auth, preventSelfBooking, async (req, res) => {
+  try {
+    const {
+      propertyId,
+      checkIn,
+      checkOut,
+      guests,
+      totalPrice,
+      specialRequests,
+    } = req.body;
+
+    const property = await Property.findById(propertyId);
+    if (!property) {
+      return res.status(404).json({ message: 'Property not found' });
+    }
+
+    // Check for overlapping bookings
+    const overlappingBooking = await Booking.findOne({
+      property: propertyId,
+      status: { $in: ['pending', 'confirmed', 'checked-in'] },
+      $or: [{ checkIn: { $lte: checkOut }, checkOut: { $gte: checkIn } }],
+    });
+
+    if (overlappingBooking) {
+      return res.status(400).json({
+        message: 'Property is not available for selected dates',
+      });
+    }
+
+    const booking = new Booking({
+      guest: req.user._id,
+      property: propertyId,
+      checkIn,
+      checkOut,
+      guests,
+      totalPrice,
+      specialRequests: specialRequests || '',
+      // Check if property has auto-approval enabled
+      autoApprove: property.autoApprove || false,
+      hostApprovalRequired: !property.autoApprove,
+    });
+
+    await booking.save();
+
+    // Auto-approve if property allows it
+    if (property.autoApprove) {
+      await booking.approveByHost(property.host, true);
+    }
+
+    await booking.populate([
+      { path: 'property', select: 'title location images autoApprove' },
+      { path: 'guest', select: 'firstName lastName email' },
+    ]);
+
+    res.status(201).json(booking);
+  } catch (error) {
+    console.error('❌ Create booking error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Get user's bookings (existing route)
+router.get('/my-bookings', auth, async (req, res) => {
+  try {
+    const bookings = await Booking.find({ guest: req.user._id })
+      .populate('property', 'title location images')
+      .sort({ createdAt: -1 });
+
+    res.json(bookings);
+  } catch (error) {
+    console.error('❌ My bookings error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Get bookings for host's properties (existing route)
+router.get('/host-bookings', auth, async (req, res) => {
+  try {
+    const userProperties = await Property.find({ host: req.user._id });
+    const propertyIds = userProperties.map((p) => p._id);
+
+    const bookings = await Booking.find({ property: { $in: propertyIds } })
+      .populate([
+        { path: 'property', select: 'title location' },
+        { path: 'guest', select: 'firstName lastName email' },
+      ])
+      .sort({ createdAt: -1 });
+
+    res.json(bookings);
+  } catch (error) {
+    console.error('❌ Host bookings error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// HOST APPROVAL ROUTES
+
+// Get bookings pending host approval
+router.get('/pending-approval', auth, async (req, res) => {
+  try {
+    const userProperties = await Property.find({ host: req.user._id });
+    const propertyIds = userProperties.map((p) => p._id);
+
+    const pendingBookings = await Booking.find({
+      property: { $in: propertyIds },
+      hostApprovalStatus: 'pending',
+      status: 'pending',
+    })
+      .populate([
+        { path: 'property', select: 'title location' },
+        { path: 'guest', select: 'firstName lastName email' },
+      ])
+      .sort({ createdAt: -1 });
+
+    res.json(pendingBookings);
+  } catch (error) {
+    console.error('❌ Pending approval error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Approve/Reject booking (Host only)
+router.put('/:id/host-approval', auth, async (req, res) => {
+  try {
+    const { action, reason } = req.body; // action: 'approve' | 'reject'
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Verify user is the host
+    const property = await Property.findById(booking.property);
+    if (!property || property.host.toString() !== req.user._id.toString()) {
+      return res
+        .status(403)
+        .json({ message: 'Only the property host can approve bookings' });
+    }
+
+    if (action === 'approve') {
+      await booking.approveByHost(req.user._id);
+
+      // If payment is already completed, auto-confirm
+      if (booking.paymentStatus === 'paid') {
+        await booking.updateStatus(
+          'confirmed',
+          req.user._id,
+          'Auto-confirmed after host approval and payment'
+        );
+      }
+    } else if (action === 'reject') {
+      booking.hostApprovalStatus = 'rejected';
+      booking.hostApprovedAt = new Date();
+      booking.hostApprovedBy = req.user._id;
+
+      await booking.updateStatus(
+        'cancelled',
+        req.user._id,
+        reason || 'Rejected by host'
+      );
+    }
+
+    await booking.populate([
+      { path: 'property', select: 'title location' },
+      { path: 'guest', select: 'firstName lastName email' },
+    ]);
+
+    res.json(booking);
+  } catch (error) {
+    console.error('❌ Host approval error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// BOOKING STATUS MANAGEMENT
+
+// Update booking status (Enhanced)
+router.put('/:id/status', auth, async (req, res) => {
+  try {
+    const { status, reason } = req.body;
+    const booking = await Booking.findById(req.params.id);
+
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Check authorization
+    const userProperties = await Property.find({ host: req.user._id });
+    const propertyIds = userProperties.map((p) => p._id.toString());
+
+    const isGuest = booking.guest.toString() === req.user._id.toString();
+    const isHost = propertyIds.includes(booking.property.toString());
+
+    if (!isGuest && !isHost) {
+      return res.status(401).json({ message: 'Not authorized' });
+    }
+
+    // Use the enhanced updateStatus method
+    await booking.updateStatus(status, req.user._id, reason);
+
+    await booking.populate([
+      { path: 'property', select: 'title location' },
+      { path: 'guest', select: 'firstName lastName email' },
+    ]);
+
+    res.json(booking);
+  } catch (error) {
+    console.error('❌ Update status error:', error);
+    res.status(500).json({
+      message: error.message.includes('Invalid status transition')
+        ? error.message
+        : 'Server error',
+      error: error.message,
+    });
+  }
+});
+
+// CHECK-IN/CHECK-OUT ROUTES
+
+// Perform check-in
+router.post('/:id/checkin', auth, async (req, res) => {
+  try {
+    const { verificationCode } = req.body;
+    const booking = await Booking.findById(req.params.id);
+
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Check authorization (guest or host can perform check-in)
+    const property = await Property.findById(booking.property);
+    const isGuest = booking.guest.toString() === req.user._id.toString();
+    const isHost = property.host.toString() === req.user._id.toString();
+
+    if (!isGuest && !isHost) {
+      return res
+        .status(403)
+        .json({ message: 'Not authorized to perform check-in' });
+    }
+
+    await booking.performCheckIn(req.user._id, verificationCode);
+
+    await booking.populate([
+      { path: 'property', select: 'title location' },
+      { path: 'guest', select: 'firstName lastName email' },
+    ]);
+
+    res.json(booking);
+  } catch (error) {
+    console.error('❌ Check-in error:', error);
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Perform check-out
+router.post('/:id/checkout', auth, async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id);
+
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Check authorization (guest or host can perform check-out)
+    const property = await Property.findById(booking.property);
+    const isGuest = booking.guest.toString() === req.user._id.toString();
+    const isHost = property.host.toString() === req.user._id.toString();
+
+    if (!isGuest && !isHost) {
+      return res
+        .status(403)
+        .json({ message: 'Not authorized to perform check-out' });
+    }
+
+    await booking.performCheckOut(req.user._id);
+
+    await booking.populate([
+      { path: 'property', select: 'title location' },
+      { path: 'guest', select: 'firstName lastName email' },
+    ]);
+
+    res.json(booking);
+  } catch (error) {
+    console.error('❌ Check-out error:', error);
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Set check-in verification code (Host only)
+router.put('/:id/checkin-code', auth, async (req, res) => {
+  try {
+    const { checkInCode } = req.body;
+    const booking = await Booking.findById(req.params.id);
+
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Verify user is the host
+    const property = await Property.findById(booking.property);
+    if (!property || property.host.toString() !== req.user._id.toString()) {
+      return res
+        .status(403)
+        .json({ message: 'Only the property host can set check-in codes' });
+    }
+
+    booking.checkInCode = checkInCode;
+    await booking.save();
+
+    res.json({ message: 'Check-in code updated successfully' });
+  } catch (error) {
+    console.error('❌ Set check-in code error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// UTILITY ROUTES
+
+// Get booking details with full history
+router.get('/:id/details', auth, async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id).populate([
+      { path: 'property', select: 'title location images amenities' },
+      { path: 'guest', select: 'firstName lastName email' },
+      { path: 'hostApprovedBy', select: 'firstName lastName' },
+      { path: 'checkInVerifiedBy', select: 'firstName lastName' },
+      { path: 'checkOutVerifiedBy', select: 'firstName lastName' },
+      { path: 'cancelledBy', select: 'firstName lastName' },
+      { path: 'statusHistory.changedBy', select: 'firstName lastName' },
+    ]);
+
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Check authorization
+    const isGuest = booking.guest._id.toString() === req.user._id.toString();
+    const isHost =
+      booking.property.host &&
+      booking.property.host.toString() === req.user._id.toString();
+
+    if (!isGuest && !isHost) {
+      return res
+        .status(403)
+        .json({ message: 'Not authorized to view this booking' });
+    }
+
+    // Add current phase information
+    const bookingWithPhase = {
+      ...booking.toObject(),
+      currentPhase: booking.getCurrentPhase(),
+      canBeCancelled: booking.canBeCancelled(),
+    };
+
+    res.json(bookingWithPhase);
+  } catch (error) {
+    console.error('❌ Get booking details error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Get overdue bookings (Host only)
+router.get('/overdue', auth, async (req, res) => {
+  try {
+    const userProperties = await Property.find({ host: req.user._id });
+    const propertyIds = userProperties.map((p) => p._id);
+
+    const overdueBookings = await Booking.findOverdue()
+      .find({ property: { $in: propertyIds } })
+      .populate([
+        { path: 'property', select: 'title location' },
+        { path: 'guest', select: 'firstName lastName email phone' },
+      ]);
+
+    res.json(overdueBookings);
+  } catch (error) {
+    console.error('❌ Get overdue bookings error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Update payment status (for integration with payment systems)
+router.put('/:id/payment-status', auth, async (req, res) => {
+  try {
+    const { paymentStatus } = req.body;
+    const booking = await Booking.findById(req.params.id);
+
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Only allow payment status updates by the guest or system
+    if (booking.guest.toString() !== req.user._id.toString()) {
+      return res
+        .status(403)
+        .json({ message: 'Not authorized to update payment status' });
+    }
+
+    booking.paymentStatus = paymentStatus;
+
+    // Auto-confirm if both payment and host approval are complete
+    if (
+      paymentStatus === 'paid' &&
+      booking.hostApprovalStatus === 'approved' &&
+      booking.status === 'pending'
+    ) {
+      await booking.updateStatus(
+        'confirmed',
+        req.user._id,
+        'Auto-confirmed after payment and host approval'
+      );
+    }
+
+    await booking.save();
+    res.json(booking);
+  } catch (error) {
+    console.error('❌ Update payment status error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+module.exports = router;
