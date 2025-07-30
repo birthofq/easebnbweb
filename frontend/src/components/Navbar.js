@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 
 const Navbar = () => {
   const { user, logout } = useAuth();
-  const [menuActive, setMenuActive] = useState(false)
+  const [menuActive, setMenuActive] = useState(false);
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -12,13 +12,13 @@ const Navbar = () => {
     navigate('/');
   };
 
-  const handleNavClose = () => setMenuActive(false)
+  const handleNavClose = () => setMenuActive(false);
 
   return (
     <nav className='navbar'>
       <div className='nav-container'>
         <Link to='/' className='nav-logo'>
-          Khmophy
+          Khomphy
         </Link>
 
         <div className={`nav-menu + ${menuActive && 'active'}`}>
@@ -28,16 +28,34 @@ const Navbar = () => {
 
           {user ? (
             <>
-              <Link to='/dashboard' className='nav-link' onClick={handleNavClose}>
+              <Link
+                to='/dashboard'
+                className='nav-link'
+                onClick={handleNavClose}
+              >
                 Dashboard
               </Link>
-              <Link to='/bookings' className='nav-link' onClick={handleNavClose}>
+              <Link
+                to='/bookings'
+                className='nav-link'
+                onClick={handleNavClose}
+              >
                 My Bookings
               </Link>
-              <Link to='/add-property' className='nav-link' onClick={handleNavClose}>
+              <Link
+                to='/add-property'
+                className='nav-link'
+                onClick={handleNavClose}
+              >
                 Add Property
               </Link>
-              <button onClick={() => {handleLogout(); handleNavClose()}} className='nav-link nav-button'>
+              <button
+                onClick={() => {
+                  handleLogout();
+                  handleNavClose();
+                }}
+                className='nav-link nav-button'
+              >
                 Logout
               </button>
               <span className='nav-user'>Hi, {user.firstName}!</span>
@@ -47,13 +65,17 @@ const Navbar = () => {
               <Link to='/login' className='nav-link' onClick={handleNavClose}>
                 Login
               </Link>
-              <Link to='/register' className='nav-link' onClick={handleNavClose}>
+              <Link
+                to='/register'
+                className='nav-link'
+                onClick={handleNavClose}
+              >
                 Register
               </Link>
             </>
           )}
         </div>
-        <div class="hamburger" onClick={() => setMenuActive(!menuActive)}>
+        <div class='hamburger' onClick={() => setMenuActive(!menuActive)}>
           <span></span>
           <span></span>
           <span></span>

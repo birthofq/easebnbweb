@@ -35,9 +35,11 @@ const Dashboard = () => {
         0
       );
 
+      const hostProperties = properties.filter((p) => p.host._id === user._id);
+
       setStats({
         totalBookings,
-        totalProperties: properties.filter((p) => p.host._id === user.id).length,
+        totalProperties: hostProperties.length,
         totalRevenue,
       });
     } catch (error) {

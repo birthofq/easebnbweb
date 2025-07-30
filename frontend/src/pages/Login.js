@@ -38,7 +38,7 @@ const Login = () => {
   return (
     <div className='auth-container'>
       <div className='auth-form'>
-        <h2>Login to Khmophy</h2>
+        <h2>Login to Khomphy</h2>
 
         {error && <div className='error-message'>{error}</div>}
 

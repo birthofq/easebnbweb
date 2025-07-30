@@ -52,7 +52,7 @@ const Register = () => {
   return (
     <div className='auth-container'>
       <div className='auth-form'>
-        <h2>Join Khmophy</h2>
+        <h2>Join Khomphy</h2>
 
         {error && <div className='error-message'>{error}</div>}
 
