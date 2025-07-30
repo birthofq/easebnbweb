@@ -2,7 +2,7 @@ const express = require('express');
 const Review = require('../models/Review');
 const Booking = require('../models/Booking');
 const Property = require('../models/Property');
-const auth = require('../middleware/auth');
+const { auth } = require('../middleware/auth');
 const router = express.Router();
 
 // Create review
@@ -12,7 +12,7 @@ router.post('/', auth, async (req, res) => {
 
     // Check if booking exists and belongs to user
     const booking = await Booking.findById(bookingId);
-    if (!booking || booking.guest.toString() !== req.user.userId) {
+    if (!booking || booking.guest.toString() !== req.user._id) {
       return res.status(404).json({ message: 'Booking not found' });
     }
 
@@ -27,7 +27,7 @@ router.post('/', auth, async (req, res) => {
     const review = new Review({
       booking: bookingId,
       property: propertyId,
-      guest: req.user.userId,
+      guest: req.user._id,
       rating,
       comment,
     });
@@ -68,7 +68,7 @@ router.get('/property/:propertyId', async (req, res) => {
 // Get user's reviews
 router.get('/my-reviews', auth, async (req, res) => {
   try {
-    const reviews = await Review.find({ guest: req.user.userId })
+    const reviews = await Review.find({ guest: req.user._id })
       .populate('property', 'title location')
       .sort({ createdAt: -1 });
 
