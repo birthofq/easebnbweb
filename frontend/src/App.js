@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard';
 import BookingHistory from './pages/BookingHistory';
 import AddProperty from './pages/AddProperty';
 import ProtectedRoute from './components/ProtectedRoute';
+import Profile from './pages/Profile';
 import './App.css';
 
 function App() {
@@ -20,7 +21,7 @@ function App() {
         <Router>
           <div className='App'>
             <Navbar />
-            <div class="mobile-menu-overlay"></div>
+            <div className='mobile-menu-overlay'></div>
             <Routes>
               <Route path='/' element={<Home />} />
               <Route path='/login' element={<Login />} />
@@ -47,6 +48,14 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <AddProperty />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path='/profile'
+                element={
+                  <ProtectedRoute>
+                    <Profile />
                   </ProtectedRoute>
                 }
               />

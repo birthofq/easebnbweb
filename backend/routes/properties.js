@@ -8,7 +8,7 @@ const {
 const router = express.Router();
 
 // Get all properties (with filtering and pagination)
-router.get('/', auth, filterSensitiveData, async (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const {
       page = 1,
@@ -20,8 +20,6 @@ router.get('/', auth, filterSensitiveData, async (req, res) => {
       propertyType,
       includeArchived = false, // New parameter to include archived properties
     } = req.query;
-
-    console.log(req.query);
 
     const filter = { isActive: true };
 
@@ -58,6 +56,7 @@ router.get('/', auth, filterSensitiveData, async (req, res) => {
 });
 
 // Get single property
+// router.get('/:id', auth, filterSensitiveData, async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const property = await Property.findById(req.params.id).populate(

@@ -47,6 +47,10 @@ export const PropertyProvider = ({ children }) => {
   const createProperty = async (propertyData) => {
     try {
       const response = await axios.post('/api/properties', propertyData);
+
+      // Update local properties state if needed
+      setProperties((prev) => [...prev, response.data]);
+
       return { success: true, property: response.data };
     } catch (error) {
       return {
@@ -56,8 +60,52 @@ export const PropertyProvider = ({ children }) => {
     }
   };
 
+  const updateProperty = async (id, propertyData) => {
+    try {
+      const response = await axios.put(`/api/properties/${id}`, propertyData);
+
+      // Update local properties state
+      setProperties((prev) =>
+        prev.map((property) => (property.id === id ? response.data : property))
+      );
+
+      return { success: true, property: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.message || 'Failed to update property',
+      };
+    }
+  };
+
+  const deleteProperty = async (id) => {
+    try {
+      await axios.delete(`/api/properties/${id}`);
+
+      // Remove from local properties state
+      setProperties((prev) => prev.filter((property) => property.id !== id));
+
+      return { success: true };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.message || 'Failed to delete property',
+      };
+    }
+  };
+
   const updateFilters = (newFilters) => {
     setFilters((prev) => ({ ...prev, ...newFilters }));
+  };
+
+  const clearFilters = () => {
+    setFilters({
+      city: '',
+      minPrice: '',
+      maxPrice: '',
+      guests: '',
+      propertyType: '',
+    });
   };
 
   const value = {
@@ -67,7 +115,10 @@ export const PropertyProvider = ({ children }) => {
     fetchProperties,
     getProperty,
     createProperty,
+    updateProperty,
+    deleteProperty,
     updateFilters,
+    clearFilters,
   };
 
   return (

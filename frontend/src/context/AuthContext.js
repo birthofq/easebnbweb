@@ -76,6 +76,108 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  // Password reset request
+  const requestPasswordReset = async (email) => {
+    try {
+      const response = await axios.post('/api/auth/forgot-password', { email });
+      return {
+        success: true,
+        message:
+          response.data.message || 'Password reset email sent successfully',
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error:
+          error.response?.data?.message ||
+          'Failed to send password reset email',
+      };
+    }
+  };
+
+  // Reset password with token
+  const resetPassword = async (token, email, password) => {
+    try {
+      const response = await axios.post('/api/auth/reset-password', {
+        token,
+        email,
+        password,
+      });
+      return {
+        success: true,
+        message: response.data.message || 'Password reset successfully',
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.message || 'Failed to reset password',
+      };
+    }
+  };
+
+  // Verify reset token
+  const verifyResetToken = async (token) => {
+    try {
+      const response = await axios.post('/api/auth/verify-reset-token', {
+        token,
+      });
+      return {
+        success: true,
+        email: response.data.email,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.message || 'Invalid or expired token',
+      };
+    }
+  };
+
+  // Email verification methods
+  const verifyEmail = async (token) => {
+    try {
+      const response = await axios.post('/api/auth/verify-email', { token });
+
+      // Update user state with verified email status
+      if (response.data.user) {
+        setUser(response.data.user);
+      } else {
+        // If no user data returned, refresh user data
+        await fetchUser();
+      }
+
+      return {
+        success: true,
+        message: response.data.message || 'Email verified successfully',
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.message || 'Email verification failed',
+      };
+    }
+  };
+
+  // Resend verification email
+  const resendVerificationEmail = async (email) => {
+    try {
+      const response = await axios.post('/api/auth/resend-verification', {
+        email,
+      });
+      return {
+        success: true,
+        message:
+          response.data.message || 'Verification email sent successfully',
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error:
+          error.response?.data?.message || 'Failed to send verification email',
+      };
+    }
+  };
+
   // Authorization helper functions
   const canEditListing = (listing) => {
     if (!user || !listing) return false;
@@ -185,6 +287,13 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     loading,
+    // Password reset methods
+    requestPasswordReset,
+    resetPassword,
+    verifyResetToken,
+    // Email verification methods
+    verifyEmail,
+    resendVerificationEmail,
     // Authorization methods
     canEditListing,
     canDeleteListing,
