@@ -11,6 +11,10 @@ import Dashboard from './pages/Dashboard';
 import BookingHistory from './pages/BookingHistory';
 import AddProperty from './pages/AddProperty';
 import Profile from './pages/Profile';
+import BecomeHost from './pages/BecomeHost';
+import MyProperties from './pages/MyProperties';
+import SearchResults from './pages/SearchResults';
+import EditProperty from './pages/EditProperty';
 import PaymentInitiation from './components/payments/PaymentInitiation';
 import PaymentProcessing from './components/payments/PaymentProcessing';
 import PaymentHistory from './components/payments/PaymentHistory';
@@ -36,13 +40,10 @@ function App() {
                 <Route path='/login' element={<Login />} />
                 <Route path='/register' element={<Register />} />
                 <Route path='/verify-email' element={<VerifyEmail />} />
+                <Route path='/search' element={<SearchResults />} />
                 <Route
                   path='/auth/verify-email/:token'
                   element={<EmailVerification />}
-                />
-                <Route
-                  path='/auth/reset-password'
-                  element={<ResetPassword />}
                 />
                 <Route
                   path='/auth/reset-password'
@@ -85,14 +86,30 @@ function App() {
                     </VerifiedRoute>
                   }
                 />
-                {/* <Route
+                <Route
                   path='/become-host'
                   element={
                     <VerifiedRoute action='become_host'>
                       <BecomeHost />
                     </VerifiedRoute>
                   }
-                /> */}
+                />
+                <Route
+                  path='/property/:id/edit'
+                  element={
+                    <VerifiedRoute action='view_host_dashboard'>
+                      <EditProperty />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/my-properties'
+                  element={
+                    <VerifiedRoute action='view_host_dashboard'>
+                      <MyProperties />
+                    </VerifiedRoute>
+                  }
+                />
                 <Route
                   path='/profile'
                   element={

@@ -1,79 +1,100 @@
-import React from 'react';
-import { useProperty } from '../context/PropertyContext';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 const SearchFilters = () => {
-  const { filters, updateFilters, fetchProperties } = useProperty();
+  const navigate = useNavigate();
+  const [searchData, setSearchData] = useState({
+    location: '',
+    checkIn: '',
+    checkOut: '',
+    guests: 1,
+  });
 
-  const handleFilterChange = (e) => {
+  const handleInputChange = (e) => {
     const { name, value } = e.target;
-    updateFilters({ [name]: value });
+    setSearchData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
   };
 
-  const handleSearch = () => {
-    fetchProperties();
+  const handleSearch = (e) => {
+    e.preventDefault();
+
+    // Build search parameters
+    const searchParams = new URLSearchParams();
+
+    Object.entries(searchData).forEach(([key, value]) => {
+      if (value && value !== '') {
+        searchParams.set(key, value);
+      }
+    });
+
+    // Navigate to search results page
+    navigate(`/search?${searchParams.toString()}`);
   };
+
+  // Get today's date for min date validation
+  const today = new Date().toISOString().split('T')[0];
 
   return (
-    <div className='search-filters'>
+    <form onSubmit={handleSearch} className='search-filters'>
       <div className='filter-group'>
+        <label htmlFor='location'>Where</label>
         <input
           type='text'
-          name='city'
-          placeholder='City'
-          value={filters.city}
-          onChange={handleFilterChange}
+          id='location'
+          name='location'
+          placeholder='Search destinations'
+          value={searchData.location}
+          onChange={handleInputChange}
         />
       </div>
 
       <div className='filter-group'>
+        <label htmlFor='checkIn'>Check in</label>
         <input
-          type='number'
-          name='minPrice'
-          placeholder='Min Price'
-          value={filters.minPrice}
-          onChange={handleFilterChange}
+          type='date'
+          id='checkIn'
+          name='checkIn'
+          min={today}
+          value={searchData.checkIn}
+          onChange={handleInputChange}
         />
       </div>
 
       <div className='filter-group'>
+        <label htmlFor='checkOut'>Check out</label>
         <input
-          type='number'
-          name='maxPrice'
-          placeholder='Max Price'
-          value={filters.maxPrice}
-          onChange={handleFilterChange}
+          type='date'
+          id='checkOut'
+          name='checkOut'
+          min={searchData.checkIn || today}
+          value={searchData.checkOut}
+          onChange={handleInputChange}
         />
       </div>
 
       <div className='filter-group'>
-        <input
-          type='number'
-          name='guests'
-          placeholder='Guests'
-          value={filters.guests}
-          onChange={handleFilterChange}
-        />
-      </div>
-
-      <div className='filter-group'>
+        <label htmlFor='guests'>Guests</label>
         <select
-          name='propertyType'
-          value={filters.propertyType}
-          onChange={handleFilterChange}
+          id='guests'
+          name='guests'
+          value={searchData.guests}
+          onChange={handleInputChange}
         >
-          <option value=''>All Types</option>
-          <option value='apartment'>Apartment</option>
-          <option value='house'>House</option>
-          <option value='villa'>Villa</option>
-          <option value='studio'>Studio</option>
-          <option value='loft'>Loft</option>
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((num) => (
+            <option key={num} value={num}>
+              {num} guest{num > 1 ? 's' : ''}
+            </option>
+          ))}
         </select>
       </div>
 
-      <button onClick={handleSearch} className='search-btn'>
-        Search
+      <button type='submit' className='search-btn'>
+        🔍 Search
       </button>
-    </div>
+    </form>
   );
 };
 

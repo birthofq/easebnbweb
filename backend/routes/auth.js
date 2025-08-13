@@ -3,7 +3,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const User = require('../models/User');
 const { auth } = require('../middleware/auth');
-const { sendEmail } = require('../utils/emailService');
+const { sendTemplatedEmail } = require('../utils/emailService');
 const router = express.Router();
 
 const passwordRegex =
@@ -66,32 +66,35 @@ router.post('/register', async (req, res) => {
 
     // Send confirmation email
     try {
-      const confirmURL = `${req.protocol}://${req.get(
-        'host'
-      )}/confirm-email?token=${confirmToken}`;
+      const confirmURL = `${process.env.FRONTEND_URL}/auth/verify-email/${confirmToken}`;
 
-      await sendEmail({
-        to: user.email,
-        subject: 'Confirm Your Email Address',
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2>Welcome to Our Platform!</h2>
-            <p>Hi ${user.firstName},</p>
-            <p>Thank you for signing up! Please confirm your email address by clicking the button below:</p>
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${confirmURL}" 
-                 style="background-color: #007bff; color: white; padding: 12px 30px; 
-                        text-decoration: none; border-radius: 5px; display: inline-block;">
-                Confirm Email Address
-              </a>
-            </div>
-            <p>Or copy and paste this link in your browser:</p>
-            <p style="word-break: break-all; color: #666;">${confirmURL}</p>
-            <p>This link will expire in 24 hours.</p>
-            <p>If you didn't create an account, please ignore this email.</p>
-          </div>
-        `,
+      await sendTemplatedEmail(user.email, 'confirmEmail', {
+        name: user.firstName,
+        url: confirmURL,
       });
+
+      // await sendEmail({
+      //   to: user.email,
+      //   subject: 'Confirm Your Email Address',
+      //   html: `
+      //     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+      //       <h2>Welcome to Our Platform!</h2>
+      //       <p>Hi ${user.firstName},</p>
+      //       <p>Thank you for signing up! Please confirm your email address by clicking the button below:</p>
+      //       <div style="text-align: center; margin: 30px 0;">
+      //         <a href="${confirmURL}"
+      //            style="background-color: #007bff; color: white; padding: 12px 30px;
+      //                   text-decoration: none; border-radius: 5px; display: inline-block;">
+      //           Confirm Email Address
+      //         </a>
+      //       </div>
+      //       <p>Or copy and paste this link in your browser:</p>
+      //       <p style="word-break: break-all; color: #666;">${confirmURL}</p>
+      //       <p>This link will expire in 24 hours.</p>
+      //       <p>If you didn't create an account, please ignore this email.</p>
+      //     </div>
+      //   `,
+      // });
     } catch (emailError) {
       console.error('Failed to send confirmation email:', emailError);
       // Don't fail registration if email fails
@@ -124,9 +127,9 @@ router.post('/register', async (req, res) => {
 });
 
 // Email Confirmation
-router.get('/confirm-email', async (req, res) => {
+router.get('/confirm-email/:token', async (req, res) => {
   try {
-    const { token } = req.query;
+    const { token } = req.params;
 
     if (!token) {
       return res
@@ -151,18 +154,21 @@ router.get('/confirm-email', async (req, res) => {
 
     // Send welcome email
     try {
-      await sendEmail({
-        to: user.email,
-        subject: 'Email Confirmed - Welcome to Khomphy!',
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2>Email Confirmed Successfully!</h2>
-            <p>Hi ${user.firstName},</p>
-            <p>Your email address has been confirmed. You now have full access to your account!</p>
-            <p>Thank you for joining Khomphy.</p>
-          </div>
-        `,
+      await sendTemplatedEmail(user.email, 'welcome', {
+        name: user.firstName,
       });
+      // await sendEmail({
+      //   to: user.email,
+      //   subject: 'Email Confirmed - Welcome to Khomphy!',
+      //   html: `
+      //     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+      //       <h2>Email Confirmed Successfully!</h2>
+      //       <p>Hi ${user.firstName},</p>
+      //       <p>Your email address has been confirmed. You now have full access to your account!</p>
+      //       <p>Thank you for joining Khomphy.</p>
+      //     </div>
+      //   `,
+      // });
     } catch (emailError) {
       console.error('Failed to send welcome email:', emailError);
     }
@@ -197,29 +203,31 @@ router.post('/resend-confirmation', auth, async (req, res) => {
     await user.save();
 
     // Send confirmation email
-    const confirmURL = `${req.protocol}://${req.get(
-      'host'
-    )}/confirm-email?token=${confirmToken}`;
+    const confirmURL = `${process.env.FRONTEND_URL}/auth/verify-email/${confirmToken}`;
 
-    await sendEmail({
-      to: user.email,
-      subject: 'Confirm Your Email Address',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2>Email Confirmation</h2>
-          <p>Hi ${user.firstName},</p>
-          <p>Please confirm your email address by clicking the button below:</p>
-          <div style="text-align: center; margin: 30px 0;">
-            <a href="${confirmURL}" 
-               style="background-color: #007bff; color: white; padding: 12px 30px; 
-                      text-decoration: none; border-radius: 5px; display: inline-block;">
-              Confirm Email Address
-            </a>
-          </div>
-          <p>This link will expire in 24 hours.</p>
-        </div>
-      `,
+    await sendTemplatedEmail(user.email, 'confirmEmail', {
+      name: user.firstName,
+      url: confirmURL,
     });
+    // await sendEmail({
+    //   to: user.email,
+    //   subject: 'Confirm Your Email Address',
+    //   html: `
+    //     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+    //       <h2>Email Confirmation</h2>
+    //       <p>Hi ${user.firstName},</p>
+    //       <p>Please confirm your email address by clicking the button below:</p>
+    //       <div style="text-align: center; margin: 30px 0;">
+    //         <a href="${confirmURL}"
+    //            style="background-color: #007bff; color: white; padding: 12px 30px;
+    //                   text-decoration: none; border-radius: 5px; display: inline-block;">
+    //           Confirm Email Address
+    //         </a>
+    //       </div>
+    //       <p>This link will expire in 24 hours.</p>
+    //     </div>
+    //   `,
+    // });
 
     res.json({ message: 'Confirmation email sent successfully!' });
   } catch (error) {
@@ -336,32 +344,34 @@ router.post('/forgot-password', async (req, res) => {
 
     // Send reset email
     try {
-      const resetURL = `${req.protocol}://${req.get(
-        'host'
-      )}/reset-password?token=${resetToken}`;
+      const resetURL = `${process.env.FRONTEND_URL}/auth/reset-password/${resetToken}`;
 
-      await sendEmail({
-        to: user.email,
-        subject: 'Password Reset Request',
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2>Password Reset Request</h2>
-            <p>Hi ${user.firstName},</p>
-            <p>You requested a password reset. Click the button below to reset your password:</p>
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${resetURL}" 
-                 style="background-color: #ff5a5f; color: white; padding: 12px 30px; 
-                        text-decoration: none; border-radius: 5px; display: inline-block;">
-                Reset Password
-              </a>
-            </div>
-            <p>Or copy and paste this link in your browser:</p>
-            <p style="word-break: break-all; color: #666;">${resetURL}</p>
-            <p><strong>This link will expire in 10 minutes.</strong></p>
-            <p>If you didn't request this password reset, please ignore this email.</p>
-          </div>
-        `,
+      await sendTemplatedEmail(user.email, 'resetPassword', {
+        name: user.firstName,
+        url: resetURL,
       });
+      // await sendEmail({
+      //   to: user.email,
+      //   subject: 'Password Reset Request',
+      //   html: `
+      //     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+      //       <h2>Password Reset Request</h2>
+      //       <p>Hi ${user.firstName},</p>
+      //       <p>You requested a password reset. Click the button below to reset your password:</p>
+      //       <div style="text-align: center; margin: 30px 0;">
+      //         <a href="${resetURL}"
+      //            style="background-color: #ff5a5f; color: white; padding: 12px 30px;
+      //                   text-decoration: none; border-radius: 5px; display: inline-block;">
+      //           Reset Password
+      //         </a>
+      //       </div>
+      //       <p>Or copy and paste this link in your browser:</p>
+      //       <p style="word-break: break-all; color: #666;">${resetURL}</p>
+      //       <p><strong>This link will expire in 10 minutes.</strong></p>
+      //       <p>If you didn't request this password reset, please ignore this email.</p>
+      //     </div>
+      //   `,
+      // });
     } catch (emailError) {
       console.error('Failed to send reset email:', emailError);
       return res.status(500).json({
@@ -376,10 +386,50 @@ router.post('/forgot-password', async (req, res) => {
   }
 });
 
-// Reset Password
-router.post('/reset-password', async (req, res) => {
+// Verify Reset Token
+router.get('/verify-reset-token/:token', async (req, res) => {
   try {
-    const { token, newPassword } = req.body;
+    const { token } = req.params;
+
+    console.log('Reset token:', token);
+
+    if (!token) {
+      return res.status(400).json({
+        message: 'Token is required',
+      });
+    }
+
+    // Find user by reset token
+    const user = await User.findByPasswordResetToken(token);
+
+    if (!user) {
+      return res.status(400).json({
+        message: 'Invalid or expired reset token',
+      });
+    }
+
+    // Return success with email (will be used to pre-fill the form)
+    res.json({
+      valid: true,
+      email: user.email,
+    });
+  } catch (error) {
+    console.error('Verify reset token error:', error);
+    res.status(500).json({
+      message: 'Server error',
+      error: error.message,
+    });
+  }
+});
+
+// Reset Password
+router.post('/reset-password/:token', async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { newPassword } = req.body;
+
+    console.log('Reset token:', token);
+    console.log('New password:', newPassword);
 
     if (!token || !newPassword) {
       return res.status(400).json({
@@ -417,19 +467,22 @@ router.post('/reset-password', async (req, res) => {
 
     // Send confirmation email
     try {
-      await sendEmail({
-        to: user.email,
-        subject: 'Password Reset Successful',
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2>Password Reset Successful</h2>
-            <p>Hi ${user.firstName},</p>
-            <p>Your password has been successfully reset.</p>
-            <p>If you didn't make this change, please contact support immediately.</p>
-            <p>For security, please log in with your new password.</p>
-          </div>
-        `,
+      await sendTemplatedEmail(user.email, 'passwordResetSuccess', {
+        name: user.firstName,
       });
+      // await sendEmail({
+      //   to: user.email,
+      //   subject: 'Password Reset Successful',
+      //   html: `
+      //     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+      //       <h2>Password Reset Successful</h2>
+      //       <p>Hi ${user.firstName},</p>
+      //       <p>Your password has been successfully reset.</p>
+      //       <p>If you didn't make this change, please contact support immediately.</p>
+      //       <p>For security, please log in with your new password.</p>
+      //     </div>
+      //   `,
+      // });
     } catch (emailError) {
       console.error('Failed to send password reset confirmation:', emailError);
     }

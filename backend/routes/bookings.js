@@ -6,69 +6,125 @@ const {
   isPropertyHost,
   preventSelfBooking,
 } = require('../middleware/auth');
+const { verifyEmail } = require('../middleware/verifyEmail');
+const { sendTemplatedEmail } = require('../utils/emailService');
 const router = express.Router();
 
 // Create booking (enhanced with auto-approval check)
-router.post('/', auth, preventSelfBooking, async (req, res) => {
-  try {
-    const {
-      propertyId,
-      checkIn,
-      checkOut,
-      guests,
-      totalPrice,
-      specialRequests,
-    } = req.body;
+router.post(
+  '/',
+  auth,
+  verifyEmail('book_listing'),
+  preventSelfBooking,
+  async (req, res) => {
+    try {
+      const {
+        propertyId,
+        checkIn,
+        checkOut,
+        guests,
+        totalPrice,
+        specialRequests,
+      } = req.body;
 
-    const property = await Property.findById(propertyId);
-    if (!property) {
-      return res.status(404).json({ message: 'Property not found' });
-    }
+      const property = await Property.findById(propertyId).populate(
+        'host',
+        'email firstName lastName'
+      );
+      if (!property) {
+        return res.status(404).json({ message: 'Property not found' });
+      }
 
-    // Check for overlapping bookings
-    const overlappingBooking = await Booking.findOne({
-      property: propertyId,
-      status: { $in: ['pending', 'confirmed', 'checked-in'] },
-      $or: [{ checkIn: { $lte: checkOut }, checkOut: { $gte: checkIn } }],
-    });
-
-    if (overlappingBooking) {
-      return res.status(400).json({
-        message: 'Property is not available for selected dates',
+      // Check for overlapping bookings
+      const overlappingBooking = await Booking.findOne({
+        property: propertyId,
+        status: { $in: ['pending', 'confirmed', 'checked-in'] },
+        $or: [{ checkIn: { $lte: checkOut }, checkOut: { $gte: checkIn } }],
       });
+
+      if (overlappingBooking) {
+        return res.status(400).json({
+          message: 'Property is not available for selected dates',
+        });
+      }
+
+      const booking = new Booking({
+        guest: req.user._id,
+        property: propertyId,
+        checkIn,
+        checkOut,
+        guests,
+        totalPrice,
+        specialRequests: specialRequests || '',
+        // Check if property has auto-approval enabled
+        autoApprove: property.autoApprove || false,
+        hostApprovalRequired: !property.autoApprove,
+      });
+
+      await booking.save();
+
+      // Auto-approve if property allows it
+      if (property.autoApprove) {
+        await booking.approveByHost(property.host._id, true);
+      }
+
+      await booking.populate([
+        { path: 'property', select: 'title location images autoApprove' },
+        { path: 'guest', select: 'firstName lastName email' },
+      ]);
+
+      // Separate email sending into try-catch blocks
+      try {
+        // Send confirmation to guest
+        await sendTemplatedEmail(booking.guest.email, 'bookingConfirmation', {
+          name: booking.guest.firstName,
+          bookingDetails: {
+            propertyName: property.title,
+            checkIn: new Date(checkIn).toLocaleDateString(),
+            checkOut: new Date(checkOut).toLocaleDateString(),
+            amount: totalPrice,
+          },
+        });
+
+        console.log(`Booking email sent to ${booking.guest.email}`);
+      } catch (emailError) {
+        console.error('Guest email notification failed:', emailError);
+        // Don't throw error, continue with host notification
+      }
+
+      // Only attempt to send host email if we have host information
+      if (property.host && property.host.email) {
+        try {
+          await sendTemplatedEmail(
+            property.host.email,
+            'hostBookingNotification',
+            {
+              name: property.host.firstName || 'Property Host',
+              bookingDetails: {
+                guestName: `${req.user.firstName} ${req.user.lastName}`,
+                checkIn: new Date(checkIn).toLocaleDateString(),
+                checkOut: new Date(checkOut).toLocaleDateString(),
+                amount: totalPrice,
+              },
+            }
+          );
+
+          console.log(`Host notification sent to ${property.host.email}`);
+        } catch (emailError) {
+          console.error('Host email notification failed:', emailError);
+          // Don't throw error, booking is still valid
+        }
+      } else {
+        console.warn('Host email not found for property:', propertyId);
+      }
+
+      res.status(201).json(booking);
+    } catch (error) {
+      console.error('❌ Create booking error:', error);
+      res.status(500).json({ message: 'Server error', error: error.message });
     }
-
-    const booking = new Booking({
-      guest: req.user._id,
-      property: propertyId,
-      checkIn,
-      checkOut,
-      guests,
-      totalPrice,
-      specialRequests: specialRequests || '',
-      // Check if property has auto-approval enabled
-      autoApprove: property.autoApprove || false,
-      hostApprovalRequired: !property.autoApprove,
-    });
-
-    await booking.save();
-
-    // Auto-approve if property allows it
-    if (property.autoApprove) {
-      await booking.approveByHost(property.host, true);
-    }
-
-    await booking.populate([
-      { path: 'property', select: 'title location images autoApprove' },
-      { path: 'guest', select: 'firstName lastName email' },
-    ]);
-
-    res.status(201).json(booking);
-  } catch (error) {
-    console.error('❌ Create booking error:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
   }
-});
+);
 
 // Get user's bookings (existing route)
 router.get('/my-bookings', auth, async (req, res) => {
@@ -159,6 +215,15 @@ router.put('/:id/host-approval', auth, async (req, res) => {
           'Auto-confirmed after host approval and payment'
         );
       }
+      await sendTemplatedEmail(booking.guest.email, 'bookingConfirmation', {
+        name: booking.guest.firstName,
+        bookingDetails: {
+          propertyName: property.title,
+          checkIn: new Date(booking.checkIn).toLocaleDateString(),
+          checkOut: new Date(booking.checkOut).toLocaleDateString(),
+          amount: booking.totalPrice,
+        },
+      });
     } else if (action === 'reject') {
       booking.hostApprovalStatus = 'rejected';
       booking.hostApprovedAt = new Date();

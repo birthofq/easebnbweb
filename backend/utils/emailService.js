@@ -62,7 +62,7 @@ const emailTemplates = {
           
           <div style="text-align: center; margin: 30px 0;">
             <a href="${confirmUrl}" 
-               style="background-color: #007bff; color: white; padding: 15px 35px; 
+               style="background-color: #ff5a5f; color: white; padding: 15px 35px; 
                       text-decoration: none; border-radius: 8px; display: inline-block;
                       font-weight: bold; font-size: 16px;">
               ✓ Confirm Email Address
@@ -192,6 +192,54 @@ const emailTemplates = {
     `,
     text: `Hi ${name}! Your password has been successfully reset.`,
   }),
+
+  // Booking confirmation template
+  bookingConfirmation: (name, bookingDetails) => ({
+    subject: '🏠 Your Booking is Confirmed!',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <h1 style="color: #28a745;">🎉 Booking Confirmed!</h1>
+        </div>
+        
+        <div style="background-color: #d4edda; padding: 30px; border-radius: 10px;">
+          <h2 style="color: #155724;">Hi ${name}!</h2>
+          <div style="background-color: white; padding: 20px; border-radius: 8px;">
+            <h3 style="color: #333;">Your Booking Details:</h3>
+            <p><strong>Property:</strong> ${bookingDetails.propertyName}</p>
+            <p><strong>Check-in:</strong> ${bookingDetails.checkIn}</p>
+            <p><strong>Check-out:</strong> ${bookingDetails.checkOut}</p>
+            <p><strong>Total Amount:</strong> ₦${bookingDetails.amount}</p>
+          </div>
+        </div>
+      </div>
+    `,
+    text: `Hi ${name}! Your booking for ${bookingDetails.propertyName} is confirmed.`,
+  }),
+
+  // Host notification template
+  hostBookingNotification: (name, bookingDetails) => ({
+    subject: '📅 New Booking Received',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <h1 style="color: #ff5a5f;">🏠 New Booking Alert!</h1>
+        </div>
+        
+        <div style="background-color: #cce5ff; padding: 30px; border-radius: 10px;">
+          <h2 style="color: #004085;">Hi ${name}!</h2>
+          <div style="background-color: white; padding: 20px; border-radius: 8px;">
+            <h3 style="color: #333;">Booking Details:</h3>
+            <p><strong>Guest:</strong> ${bookingDetails.guestName}</p>
+            <p><strong>Check-in:</strong> ${bookingDetails.checkIn}</p>
+            <p><strong>Check-out:</strong> ${bookingDetails.checkOut}</p>
+            <p><strong>Amount:</strong> ₦${bookingDetails.amount}</p>
+          </div>
+        </div>
+      </div>
+    `,
+    text: `Hi ${name}! You have a new booking from ${bookingDetails.guestName}.`,
+  }),
 };
 
 // Helper function to send templated emails
@@ -200,7 +248,19 @@ const sendTemplatedEmail = async (to, templateName, data) => {
     throw new Error(`Email template '${templateName}' not found`);
   }
 
-  const template = emailTemplates[templateName](data.name, data.url);
+  let template;
+  switch (templateName) {
+    case 'confirmEmail':
+    case 'resetPassword':
+      template = emailTemplates[templateName](data.name, data.url);
+      break;
+    case 'bookingConfirmation':
+    case 'hostBookingNotification':
+      template = emailTemplates[templateName](data.name, data.bookingDetails);
+      break;
+    default:
+      template = emailTemplates[templateName](data.name);
+  }
 
   return await sendEmail({
     to,

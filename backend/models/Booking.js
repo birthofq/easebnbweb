@@ -33,11 +33,19 @@ const bookingSchema = new mongoose.Schema({
   autoApprove: { type: Boolean, default: false },
   autoApprovedAt: { type: Date },
 
+  // Payment details
+  paymentReference: {
+    type: String,
+    index: true,
+    sparse: true,
+  },
   paymentStatus: {
     type: String,
-    enum: ['pending', 'paid', 'refunded'],
+    enum: ['pending', 'paid', 'failed', 'refunded'],
     default: 'pending',
   },
+  paymentVerifiedAt: { type: Date },
+  paymentLog: { type: Object }, // Store Paystack API/webhook response
 
   // Check-in/Check-out tracking
   actualCheckIn: { type: Date },
@@ -54,7 +62,7 @@ const bookingSchema = new mongoose.Schema({
   },
 
   // Check-in/out verification
-  checkInCode: { type: String }, // Optional verification code
+  checkInCode: { type: String },
   checkInVerifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   checkOutVerifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 

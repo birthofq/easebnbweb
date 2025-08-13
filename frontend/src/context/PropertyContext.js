@@ -18,17 +18,47 @@ export const PropertyProvider = ({ children }) => {
     propertyType: '',
   });
 
+  // Set up axios defaults with auth token
+  const getAuthConfig = () => {
+    const token = localStorage.getItem('token');
+    return {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    };
+  };
+
   const fetchProperties = async (params = {}) => {
     setLoading(true);
     try {
       const response = await axios.get('/api/properties', {
         params: { ...filters, ...params },
       });
-      setProperties(response.data.properties);
+      setProperties(response.data.properties || response.data);
       return response.data;
     } catch (error) {
       console.error('Error fetching properties:', error);
       return { properties: [], totalProperties: 0 };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const searchProperties = async (searchParams) => {
+    setLoading(true);
+    try {
+      const response = await axios.get('/api/properties/search', {
+        params: searchParams,
+      });
+      return {
+        properties: response.data.properties || [],
+        total: response.data.total || 0,
+        totalPages: response.data.totalPages || 1,
+        currentPage: response.data.currentPage || 1,
+      };
+    } catch (error) {
+      console.error('Error searching properties:', error);
+      throw error;
     } finally {
       setLoading(false);
     }
@@ -44,9 +74,26 @@ export const PropertyProvider = ({ children }) => {
     }
   };
 
+  const getHostProperties = async (includeArchived = false) => {
+    try {
+      const response = await axios.get('/api/properties/host/my-properties', {
+        ...getAuthConfig(),
+        params: { includeArchived },
+      });
+      return response.data;
+    } catch (error) {
+      console.error('Error fetching host properties:', error);
+      throw error;
+    }
+  };
+
   const createProperty = async (propertyData) => {
     try {
-      const response = await axios.post('/api/properties', propertyData);
+      const response = await axios.post(
+        '/api/properties',
+        propertyData,
+        getAuthConfig()
+      );
 
       // Update local properties state if needed
       setProperties((prev) => [...prev, response.data]);
@@ -62,14 +109,25 @@ export const PropertyProvider = ({ children }) => {
 
   const updateProperty = async (id, propertyData) => {
     try {
-      const response = await axios.put(`/api/properties/${id}`, propertyData);
+      const response = await axios.put(
+        `/api/properties/${id}`,
+        propertyData,
+        getAuthConfig()
+      );
 
       // Update local properties state
       setProperties((prev) =>
-        prev.map((property) => (property.id === id ? response.data : property))
+        prev.map((property) =>
+          property._id === id
+            ? response.data.property || response.data
+            : property
+        )
       );
 
-      return { success: true, property: response.data };
+      return {
+        success: true,
+        property: response.data.property || response.data,
+      };
     } catch (error) {
       return {
         success: false,
@@ -80,10 +138,10 @@ export const PropertyProvider = ({ children }) => {
 
   const deleteProperty = async (id) => {
     try {
-      await axios.delete(`/api/properties/${id}`);
+      await axios.delete(`/api/properties/${id}`, getAuthConfig());
 
       // Remove from local properties state
-      setProperties((prev) => prev.filter((property) => property.id !== id));
+      setProperties((prev) => prev.filter((property) => property._id !== id));
 
       return { success: true };
     } catch (error) {
@@ -91,6 +149,122 @@ export const PropertyProvider = ({ children }) => {
         success: false,
         error: error.response?.data?.message || 'Failed to delete property',
       };
+    }
+  };
+
+  const archiveProperty = async (id) => {
+    try {
+      const response = await axios.put(
+        `/api/properties/${id}/archive`,
+        {},
+        getAuthConfig()
+      );
+
+      // Update local properties state
+      setProperties((prev) =>
+        prev.map((property) =>
+          property._id === id
+            ? {
+                ...property,
+                isArchived: true,
+                isActive: false,
+                archivedAt: new Date(),
+              }
+            : property
+        )
+      );
+
+      return { success: true, property: response.data.property };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.message || 'Failed to archive property',
+      };
+    }
+  };
+
+  const restoreProperty = async (id) => {
+    try {
+      const response = await axios.put(
+        `/api/properties/${id}/restore`,
+        {},
+        getAuthConfig()
+      );
+
+      // Update local properties state
+      setProperties((prev) =>
+        prev.map((property) =>
+          property._id === id
+            ? {
+                ...property,
+                isArchived: false,
+                isActive: true,
+                archivedAt: null,
+              }
+            : property
+        )
+      );
+
+      return { success: true, property: response.data.property };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.message || 'Failed to restore property',
+      };
+    }
+  };
+
+  const updatePropertyImages = async (id, images, action = 'replace') => {
+    try {
+      const response = await axios.put(
+        `/api/properties/${id}/images`,
+        { images, action },
+        getAuthConfig()
+      );
+
+      // Update local properties state
+      setProperties((prev) =>
+        prev.map((property) =>
+          property._id === id ? response.data.property : property
+        )
+      );
+
+      return { success: true, property: response.data.property };
+    } catch (error) {
+      return {
+        success: false,
+        error:
+          error.response?.data?.message || 'Failed to update property images',
+      };
+    }
+  };
+
+  const getPropertyBookings = async (propertyId) => {
+    try {
+      const response = await axios.get(
+        `/api/bookings/property/${propertyId}`,
+        getAuthConfig()
+      );
+      return response.data;
+    } catch (error) {
+      console.error('Error fetching property bookings:', error);
+      throw error;
+    }
+  };
+
+  const getPropertyAnalytics = async (propertyId, period = '30d') => {
+    try {
+      const response = await axios.get(
+        `/api/properties/${propertyId}/analytics`,
+        {
+          ...getAuthConfig(),
+          params: { period },
+        }
+      );
+      return response.data;
+    } catch (error) {
+      console.error('Error fetching property analytics:', error);
+      throw error;
     }
   };
 
@@ -108,17 +282,61 @@ export const PropertyProvider = ({ children }) => {
     });
   };
 
+  // Helper function to validate property data
+  const validatePropertyData = (propertyData) => {
+    const required = [
+      'title',
+      'description',
+      'location',
+      'price',
+      'capacity',
+      'propertyType',
+    ];
+    const missing = required.filter((field) => !propertyData[field]);
+
+    if (missing.length > 0) {
+      return {
+        isValid: false,
+        error: `Missing required fields: ${missing.join(', ')}`,
+      };
+    }
+
+    if (propertyData.price <= 0) {
+      return {
+        isValid: false,
+        error: 'Price must be greater than 0',
+      };
+    }
+
+    if (!propertyData.location.city || !propertyData.location.country) {
+      return {
+        isValid: false,
+        error: 'Location must include city and country',
+      };
+    }
+
+    return { isValid: true };
+  };
+
   const value = {
     properties,
     loading,
     filters,
     fetchProperties,
+    searchProperties,
     getProperty,
+    getHostProperties,
     createProperty,
     updateProperty,
     deleteProperty,
+    archiveProperty,
+    restoreProperty,
+    updatePropertyImages,
+    getPropertyBookings,
+    getPropertyAnalytics,
     updateFilters,
     clearFilters,
+    validatePropertyData,
   };
 
   return (
