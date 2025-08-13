@@ -495,4 +495,180 @@ router.put('/:id/payment-status', auth, async (req, res) => {
   }
 });
 
+// Get bookings for a specific property (for property owners)
+router.get('/property/:propertyId', auth, async (req, res) => {
+  try {
+    const { propertyId } = req.params;
+
+    // Verify that the user owns this property
+    const property = await Property.findById(propertyId);
+    if (!property) {
+      return res.status(404).json({ message: 'Property not found' });
+    }
+
+    // Check if user is the property owner
+    if (property.host.toString() !== req.user._id.toString()) {
+      return res
+        .status(403)
+        .json({
+          message:
+            'Access denied. You can only view bookings for your own properties.',
+        });
+    }
+
+    // Get all bookings for this property
+    const bookings = await Booking.find({ property: propertyId })
+      .populate('guest', 'firstName lastName email avatar')
+      .populate('property', 'title location')
+      .sort({ createdAt: -1 });
+
+    res.json(bookings);
+  } catch (error) {
+    console.error('Get property bookings error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Update booking status (for property owners)
+router.put('/:bookingId/status', auth, async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { status } = req.body;
+
+    // Validate status
+    const validStatuses = ['pending', 'confirmed', 'completed', 'cancelled'];
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({ message: 'Invalid status' });
+    }
+
+    // Find the booking
+    const booking = await Booking.findById(bookingId).populate('property');
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Check if user is the property owner
+    if (booking.property.host.toString() !== req.user._id.toString()) {
+      return res
+        .status(403)
+        .json({
+          message:
+            'Access denied. You can only update bookings for your own properties.',
+        });
+    }
+
+    // Validate status transitions
+    const allowedTransitions = {
+      pending: ['confirmed', 'cancelled'],
+      confirmed: ['completed', 'cancelled'],
+      completed: [],
+      cancelled: [],
+    };
+
+    if (!allowedTransitions[booking.status].includes(status)) {
+      return res.status(400).json({
+        message: `Cannot change booking status from ${booking.status} to ${status}`,
+      });
+    }
+
+    // Update the booking status
+    booking.status = status;
+    booking.updatedAt = new Date();
+
+    // Add status change timestamp
+    if (status === 'confirmed') {
+      booking.confirmedAt = new Date();
+    } else if (status === 'completed') {
+      booking.completedAt = new Date();
+    } else if (status === 'cancelled') {
+      booking.cancelledAt = new Date();
+    }
+
+    await booking.save();
+
+    // Populate the response
+    await booking.populate('guest', 'firstName lastName email avatar');
+    await booking.populate('property', 'title location');
+
+    res.json({
+      message: `Booking ${status} successfully`,
+      booking,
+    });
+  } catch (error) {
+    console.error('Update booking status error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Get booking statistics for a property
+router.get('/property/:propertyId/stats', auth, async (req, res) => {
+  try {
+    const { propertyId } = req.params;
+
+    // Verify that the user owns this property
+    const property = await Property.findById(propertyId);
+    if (!property) {
+      return res.status(404).json({ message: 'Property not found' });
+    }
+
+    // Check if user is the property owner
+    if (property.host.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    // Get booking statistics
+    const stats = await Booking.aggregate([
+      { $match: { property: mongoose.Types.ObjectId(propertyId) } },
+      {
+        $group: {
+          _id: null,
+          totalBookings: { $sum: 1 },
+          pendingBookings: {
+            $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] },
+          },
+          confirmedBookings: {
+            $sum: { $cond: [{ $eq: ['$status', 'confirmed'] }, 1, 0] },
+          },
+          completedBookings: {
+            $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] },
+          },
+          cancelledBookings: {
+            $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 1, 0] },
+          },
+          totalRevenue: {
+            $sum: {
+              $cond: [
+                { $in: ['$status', ['confirmed', 'completed']] },
+                '$totalPrice',
+                0,
+              ],
+            },
+          },
+          averageBookingValue: { $avg: '$totalPrice' },
+          totalNights: { $sum: '$nights' },
+        },
+      },
+    ]);
+
+    const result =
+      stats.length > 0
+        ? stats[0]
+        : {
+            totalBookings: 0,
+            pendingBookings: 0,
+            confirmedBookings: 0,
+            completedBookings: 0,
+            cancelledBookings: 0,
+            totalRevenue: 0,
+            averageBookingValue: 0,
+            totalNights: 0,
+          };
+
+    res.json(result);
+  } catch (error) {
+    console.error('Get booking stats error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
 module.exports = router;

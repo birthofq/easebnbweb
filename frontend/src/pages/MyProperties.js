@@ -10,8 +10,13 @@ const MyProperties = () => {
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const [filter, setFilter] = useState('all'); // all, active, inactive, archived
   const [searchTerm, setSearchTerm] = useState('');
+  const [deleteModal, setDeleteModal] = useState({
+    show: false,
+    property: null,
+  });
 
   useEffect(() => {
     loadProperties();
@@ -48,42 +53,109 @@ const MyProperties = () => {
         throw new Error('Failed to archive property');
       }
 
+      setSuccessMessage('Property archived successfully!');
+      setError('');
+
+      // Clear success message after 3 seconds
+      setTimeout(() => setSuccessMessage(''), 3000);
+
       // Reload properties
       loadProperties();
     } catch (err) {
       setError('Failed to archive property');
+      setSuccessMessage('');
       console.error('Error archiving property:', err);
     }
   };
 
-  const handleDeleteProperty = async (propertyId) => {
+  const handleRestoreProperty = async (propertyId) => {
     if (
       !window.confirm(
-        'Are you sure you want to permanently delete this property? This action cannot be undone.'
+        'Are you sure you want to restore this property? It will become active again.'
       )
     ) {
       return;
     }
 
     try {
-      const response = await fetch(`/api/properties/${propertyId}`, {
-        method: 'DELETE',
+      const response = await fetch(`/api/properties/${propertyId}/restore`, {
+        method: 'PUT',
         headers: {
           Authorization: `Bearer ${localStorage.getItem('token')}`,
         },
       });
 
       if (!response.ok) {
+        throw new Error('Failed to restore property');
+      }
+
+      setSuccessMessage('Property restored successfully!');
+      setError('');
+
+      // Clear success message after 3 seconds
+      setTimeout(() => setSuccessMessage(''), 3000);
+
+      // Reload properties
+      loadProperties();
+    } catch (err) {
+      setError('Failed to restore property');
+      setSuccessMessage('');
+      console.error('Error restoring property:', err);
+    }
+  };
+
+  const handleDeleteProperty = async (propertyId) => {
+    try {
+      const response = await fetch(
+        `/api/properties/${propertyId}?permanent=true`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem('token')}`,
+          },
+        }
+      );
+
+      if (!response.ok) {
         throw new Error('Failed to delete property');
       }
+
+      setSuccessMessage('Property deleted successfully!');
+      setError('');
+      setDeleteModal({ show: false, property: null });
+
+      // Clear success message after 3 seconds
+      setTimeout(() => setSuccessMessage(''), 3000);
 
       // Reload properties
       loadProperties();
     } catch (err) {
       setError('Failed to delete property');
+      setSuccessMessage('');
       console.error('Error deleting property:', err);
     }
   };
+
+  const showDeleteConfirmation = (property) => {
+    setDeleteModal({ show: true, property });
+  };
+
+  const hideDeleteConfirmation = () => {
+    setDeleteModal({ show: false, property: null });
+  };
+
+  // Prevent body scroll when modal is open
+  useEffect(() => {
+    if (deleteModal.show) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+
+    return () => {
+      document.body.style.overflow = 'unset';
+    };
+  }, [deleteModal.show]);
 
   const filteredProperties = properties.filter((property) => {
     // Filter by status
@@ -146,6 +218,10 @@ const MyProperties = () => {
       </div>
 
       {error && <div className='error-message'>{error}</div>}
+
+      {successMessage && (
+        <div className='success-message'>{successMessage}</div>
+      )}
 
       {/* Statistics Cards */}
       <div className='stats-grid'>
@@ -235,19 +311,101 @@ const MyProperties = () => {
               key={property._id}
               property={property}
               onArchive={handleArchiveProperty}
-              onDelete={handleDeleteProperty}
+              onRestore={handleRestoreProperty}
+              onDelete={showDeleteConfirmation}
               hasPermission={hasPermission}
             />
           ))}
+        </div>
+      )}
+
+      {/* Global Delete Confirmation Modal */}
+      {deleteModal.show && deleteModal.property && (
+        <div className='modal-overlay' onClick={hideDeleteConfirmation}>
+          <div
+            className='delete-confirmation-modal'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className='modal-header'>
+              <h3>Delete Property</h3>
+              <button onClick={hideDeleteConfirmation} className='modal-close'>
+                ×
+              </button>
+            </div>
+
+            <div className='modal-content'>
+              <div className='warning-icon'>⚠️</div>
+              <h4>
+                Are you sure you want to delete "{deleteModal.property.title}"?
+              </h4>
+              <p>
+                This action cannot be undone. The property and all associated
+                data will be permanently deleted.
+              </p>
+
+              <div className='property-stats-in-modal'>
+                <h5>Property Statistics</h5>
+                <div className='stats-grid-modal'>
+                  <div className='stat-item-modal'>
+                    <span className='stat-value-modal'>
+                      ${deleteModal.property.price || 0}
+                    </span>
+                    <span className='stat-label-modal'>Per Night</span>
+                  </div>
+                  <div className='stat-item-modal'>
+                    <span className='stat-value-modal'>
+                      {deleteModal.property.reviewCount || 0}
+                    </span>
+                    <span className='stat-label-modal'>Reviews</span>
+                  </div>
+                  <div className='stat-item-modal'>
+                    <span className='stat-value-modal'>
+                      {deleteModal.property.viewCount || 0}
+                    </span>
+                    <span className='stat-label-modal'>Views</span>
+                  </div>
+                </div>
+              </div>
+
+              <ul className='deletion-consequences'>
+                <li>Property listing will be removed</li>
+                <li>All booking history will be deleted</li>
+                <li>Guest reviews will be lost</li>
+                <li>Revenue data will be permanently removed</li>
+                <li>Property images and descriptions will be deleted</li>
+              </ul>
+            </div>
+
+            <div className='modal-actions'>
+              <button onClick={hideDeleteConfirmation} className='cancel-btn'>
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteProperty(deleteModal.property._id)}
+                className='delete-confirm-btn'
+              >
+                Yes, Delete Permanently
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
   );
 };
 
-const PropertyCard = ({ property, onArchive, onDelete, hasPermission }) => {
+const PropertyCard = ({
+  property,
+  onArchive,
+  onRestore,
+  onDelete,
+  hasPermission,
+  isSelected,
+  onToggleSelect,
+}) => {
   const navigate = useNavigate();
   const [showMenu, setShowMenu] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const getStatusColor = () => {
     if (property.isArchived) return 'archived';
@@ -261,8 +419,29 @@ const PropertyCard = ({ property, onArchive, onDelete, hasPermission }) => {
     return 'Inactive';
   };
 
+  const handleDeleteClick = () => {
+    onDelete(property);
+    setShowMenu(false);
+  };
+
+  // Close menu when clicking outside
+  const handleClickOutside = (e) => {
+    if (!e.target.closest('.property-menu')) {
+      setShowMenu(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (showMenu) {
+      document.addEventListener('click', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('click', handleClickOutside);
+    };
+  }, [showMenu]);
+
   return (
-    <div className='property-card'>
+    <div className={`property-card ${showMenu ? 'menu-open' : ''}`}>
       <div className='property-image'>
         {property.images && property.images.length > 0 ? (
           <img src={property.images[0]} alt={property.title} />
@@ -290,13 +469,14 @@ const PropertyCard = ({ property, onArchive, onDelete, hasPermission }) => {
                 View Details
               </button>
 
-              {hasPermission('edit_listing', property) && (
-                <button
-                  onClick={() => navigate(`/property/${property._id}/edit`)}
-                >
-                  Edit Property
-                </button>
-              )}
+              {hasPermission('edit_listing', property) &&
+                !property.isArchived && (
+                  <button
+                    onClick={() => navigate(`/property/${property._id}/edit`)}
+                  >
+                    Edit Property
+                  </button>
+                )}
 
               <button
                 onClick={() => navigate(`/property/${property._id}/bookings`)}
@@ -311,18 +491,102 @@ const PropertyCard = ({ property, onArchive, onDelete, hasPermission }) => {
                   </button>
                 )}
 
+              {property.isArchived &&
+                hasPermission('edit_listing', property) && (
+                  <button
+                    onClick={() => onRestore(property._id)}
+                    className='restore-action'
+                  >
+                    Restore Property
+                  </button>
+                )}
+
               {hasPermission('delete_listing', property) && (
-                <button
-                  onClick={() => onDelete(property._id)}
-                  className='danger-action'
-                >
-                  Delete
-                </button>
+                <>
+                  <div className='menu-divider'></div>
+                  <button onClick={handleDeleteClick} className='danger-action'>
+                    Delete Property
+                  </button>
+                </>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <div className='modal-overlay' onClick={handleOverlayClick}>
+          <div
+            className='delete-confirmation-modal'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className='modal-header'>
+              <h3>Delete Property</h3>
+              <button
+                onClick={() => setShowDeleteConfirm(false)}
+                className='modal-close'
+              >
+                ×
+              </button>
+            </div>
+
+            <div className='modal-content'>
+              <div className='warning-icon'>⚠️</div>
+              <h4>Are you sure you want to delete "{property.title}"?</h4>
+              <p>
+                This action cannot be undone. The property and all associated
+                data will be permanently deleted.
+              </p>
+
+              {/* Show property stats if available */}
+              <div className='property-stats-in-modal'>
+                <h5>Property Statistics</h5>
+                <div className='stats-grid-modal'>
+                  <div className='stat-item-modal'>
+                    <span className='stat-value-modal'>
+                      ${property.price || 0}
+                    </span>
+                    <span className='stat-label-modal'>Per Night</span>
+                  </div>
+                  <div className='stat-item-modal'>
+                    <span className='stat-value-modal'>
+                      {property.reviewCount || 0}
+                    </span>
+                    <span className='stat-label-modal'>Reviews</span>
+                  </div>
+                  <div className='stat-item-modal'>
+                    <span className='stat-value-modal'>
+                      {property.viewCount || 0}
+                    </span>
+                    <span className='stat-label-modal'>Views</span>
+                  </div>
+                </div>
+              </div>
+
+              <ul className='deletion-consequences'>
+                <li>Property listing will be removed</li>
+                <li>All booking history will be deleted</li>
+                <li>Guest reviews will be lost</li>
+                <li>Revenue data will be permanently removed</li>
+                <li>Property images and descriptions will be deleted</li>
+              </ul>
+            </div>
+
+            <div className='modal-actions'>
+              <button
+                onClick={() => setShowDeleteConfirm(false)}
+                className='cancel-btn'
+              >
+                Cancel
+              </button>
+              <button onClick={confirmDelete} className='delete-confirm-btn'>
+                Yes, Delete Permanently
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className='property-info'>
         <h3>{property.title}</h3>
@@ -364,12 +628,21 @@ const PropertyCard = ({ property, onArchive, onDelete, hasPermission }) => {
             View
           </button>
 
-          {hasPermission('edit_listing', property) && (
+          {hasPermission('edit_listing', property) && !property.isArchived && (
             <button
               onClick={() => navigate(`/property/${property._id}/edit`)}
               className='action-btn secondary'
             >
               Edit
+            </button>
+          )}
+
+          {property.isArchived && hasPermission('edit_listing', property) && (
+            <button
+              onClick={() => onRestore(property._id)}
+              className='action-btn restore-btn'
+            >
+              Restore
             </button>
           )}
         </div>

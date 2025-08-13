@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { PropertyProvider } from './context/PropertyContext';
@@ -14,7 +13,6 @@ import Profile from './pages/Profile';
 import BecomeHost from './pages/BecomeHost';
 import MyProperties from './pages/MyProperties';
 import SearchResults from './pages/SearchResults';
-import EditProperty from './pages/EditProperty';
 import PaymentInitiation from './components/payments/PaymentInitiation';
 import PaymentProcessing from './components/payments/PaymentProcessing';
 import PaymentHistory from './components/payments/PaymentHistory';
@@ -91,14 +89,6 @@ function App() {
                   element={
                     <VerifiedRoute action='become_host'>
                       <BecomeHost />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/property/:id/edit'
-                  element={
-                    <VerifiedRoute action='view_host_dashboard'>
-                      <EditProperty />
                     </VerifiedRoute>
                   }
                 />
