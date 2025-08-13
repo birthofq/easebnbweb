@@ -10,6 +10,14 @@ const BookingModal = ({ property, isOpen, onClose, onBookingComplete }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Add validation function
+  const isValidBooking = () => {
+    if (!checkOut) return false;
+
+    const nights = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24));
+    return nights > 0;
+  };
+
   const calculateTotalPrice = () => {
     const days = Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24));
     return days * property.price;
@@ -17,8 +25,23 @@ const BookingModal = ({ property, isOpen, onClose, onBookingComplete }) => {
 
   const handleBooking = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
+
+    // Add validation before processing
+    if (!isValidBooking()) {
+      setError('Please select a valid check-out date');
+      return;
+    }
+
+    if (guests < 1 || guests > property.capacity.guests) {
+      setError(
+        `Number of guests must be between 1 and ${property.capacity.guests}`
+      );
+      return;
+    }
+    if (loading) return; // Prevent multiple submissions
+
+    setLoading(true);
 
     try {
       const bookingData = {
@@ -67,8 +90,10 @@ const BookingModal = ({ property, isOpen, onClose, onBookingComplete }) => {
             <DatePicker
               selected={checkOut}
               onChange={setCheckOut}
-              minDate={checkIn}
+              minDate={new Date(checkIn.getTime() + 24 * 60 * 60 * 1000)} // Next day
+              placeholderText='Select check-out date'
               className='form-control'
+              required
             />
           </div>
 
@@ -88,7 +113,9 @@ const BookingModal = ({ property, isOpen, onClose, onBookingComplete }) => {
             <p>Price per night: ${property.price}</p>
             <p>
               Total nights:{' '}
-              {Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24))}
+              {checkOut
+                ? Math.ceil((checkOut - checkIn) / (1000 * 60 * 60 * 24))
+                : 0}
             </p>
             <p>
               <strong>Total Price: ${calculateTotalPrice()}</strong>
@@ -97,7 +124,11 @@ const BookingModal = ({ property, isOpen, onClose, onBookingComplete }) => {
 
           {error && <div className='error-message'>{error}</div>}
 
-          <button type='submit' disabled={loading} className='book-btn'>
+          <button
+            type='submit'
+            disabled={loading || !isValidBooking()}
+            className={`book-btn ${!isValidBooking() ? 'disabled' : ''}`}
+          >
             {loading ? 'Processing...' : 'Book Now'}
           </button>
         </form>

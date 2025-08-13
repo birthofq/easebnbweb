@@ -1,13 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useProperty } from '../context/PropertyContext';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 
 const Profile = () => {
   const { user, logout, resendVerificationEmail } = useAuth();
+  const { fetchProperties, properties } = useProperty();
   const [stats, setStats] = useState({
     totalBookings: 0,
     totalListings: 0,
+    totalRevenue: 0,
     totalReviews: 0,
     memberSince: null,
   });
@@ -26,19 +29,44 @@ const Profile = () => {
   const fetchProfileData = async () => {
     try {
       setLoading(true);
-      const [statsResponse, activityResponse] = await Promise.all([
-        axios.get('/api/user/stats'),
-        axios.get('/api/user/recent-activity'),
+      const [bookingsResponse, hostBookingsResponse] = await Promise.all([
+        axios.get('/api/bookings/my-bookings'),
+        axios.get('/api/bookings/host-bookings'),
       ]);
 
+      await fetchProperties();
+      const hostProperties = properties.filter((p) => p.host._id === user._id);
+
+      // Calculate stats
+      const totalRevenue = hostBookingsResponse.data.reduce(
+        (sum, booking) => sum + booking.totalPrice,
+        0
+      );
+
       setStats({
-        totalBookings: statsResponse.data.totalBookings || 0,
-        totalListings: statsResponse.data.totalListings || 0,
-        totalReviews: statsResponse.data.totalReviews || 0,
+        totalBookings: bookingsResponse.data.length,
+        totalListings: hostProperties.length,
+        totalRevenue: totalRevenue,
+        totalReviews: 0, // You can add review count logic if needed
         memberSince: user.createdAt,
       });
 
-      setRecentActivity(activityResponse.data.activities || []);
+      // Set recent activity using bookings
+      const recentBookings = bookingsResponse.data
+        .slice(0, 5)
+        .map((booking) => ({
+          type: 'booking',
+          title: booking.property.title,
+          description: `${new Date(
+            booking.checkIn
+          ).toLocaleDateString()} - ${new Date(
+            booking.checkOut
+          ).toLocaleDateString()}`,
+          createdAt: booking.createdAt,
+          status: booking.status,
+        }));
+
+      setRecentActivity(recentBookings);
     } catch (error) {
       console.error('Error fetching profile data:', error);
       setError('Failed to load profile data');
@@ -54,15 +82,18 @@ const Profile = () => {
     setError('');
     setSuccess('');
 
-    const result = await resendVerificationEmail(user.email);
-
-    if (result.success) {
-      setSuccess(result.message);
-    } else {
-      setError(result.error);
+    try {
+      const result = await resendVerificationEmail(user.email);
+      if (result.success) {
+        setSuccess(result.message);
+      } else {
+        setError(result.error);
+      }
+    } catch (err) {
+      setError('Failed to resend verification email');
+    } finally {
+      setResendingEmail(false);
     }
-
-    setResendingEmail(false);
   };
 
   const getInitials = (firstName, lastName) => {
@@ -79,19 +110,21 @@ const Profile = () => {
     });
   };
 
-  const getActivityIcon = (type) => {
-    switch (type) {
-      case 'booking':
-        return '🏠';
-      case 'review':
-        return '⭐';
-      case 'listing':
-        return '📝';
-      case 'payment':
-        return '💳';
-      default:
-        return '📋';
-    }
+  const formatCurrency = (amount) => {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+    }).format(amount);
+  };
+
+  const getStatusColor = (status) => {
+    const colors = {
+      pending: '#f39c12',
+      confirmed: '#3498db',
+      completed: '#2ecc71',
+      cancelled: '#e74c3c',
+    };
+    return colors[status] || '#95a5a6';
   };
 
   if (!user) {
@@ -147,12 +180,10 @@ const Profile = () => {
               </span>
             )}
           </div>
-
-          {user.bio && <p className='profile-bio'>{user.bio}</p>}
         </div>
 
         <div className='profile-actions'>
-          <Link to='/profile/manage' className='edit-profile-btn'>
+          <Link to='/profile/edit' className='edit-profile-btn'>
             Edit Profile
           </Link>
           <button onClick={logout} className='logout-btn'>
@@ -168,10 +199,7 @@ const Profile = () => {
             <span className='alert-icon'>⚠️</span>
             <div className='alert-text'>
               <strong>Email verification required</strong>
-              <p>
-                Please verify your email to access all features including
-                booking and hosting.
-              </p>
+              <p>Please verify your email to access all features.</p>
             </div>
             <button
               onClick={handleResendVerification}
@@ -184,136 +212,131 @@ const Profile = () => {
         </div>
       )}
 
-      {/* Messages */}
       {error && <div className='error-message'>{error}</div>}
       {success && <div className='success-message'>{success}</div>}
 
-      <div className='profile-content'>
-        {/* Stats Section */}
-        <div className='stats-section'>
-          <h2>Your Stats</h2>
-          <div className='stats-grid'>
-            <div className='stat-card'>
-              <div className='stat-number'>{stats.totalBookings}</div>
-              <div className='stat-label'>Total Bookings</div>
-            </div>
+      {/* Stats Section */}
+      <div className='stats-section'>
+        <h2>Your Stats</h2>
+        <div className='stats-grid'>
+          <div className='stat-card'>
+            <div className='stat-number'>{stats.totalBookings}</div>
+            <div className='stat-label'>Total Bookings</div>
+          </div>
 
-            {user.isHost && (
-              <div className='stat-card'>
-                <div className='stat-number'>{stats.totalListings}</div>
-                <div className='stat-label'>Active Listings</div>
-              </div>
-            )}
+          <div className='stat-card'>
+            <div className='stat-number'>{stats.totalListings}</div>
+            <div className='stat-label'>Properties Listed</div>
+          </div>
 
-            <div className='stat-card'>
-              <div className='stat-number'>{stats.totalReviews}</div>
-              <div className='stat-label'>Reviews</div>
+          <div className='stat-card'>
+            <div className='stat-number'>
+              {formatCurrency(stats.totalRevenue)}
             </div>
+            <div className='stat-label'>Total Revenue</div>
           </div>
         </div>
+      </div>
 
-        {/* Quick Actions */}
-        <div className='quick-actions-section'>
-          <h2>Quick Actions</h2>
-          <div className='actions-grid'>
-            {user.isHost ? (
-              <>
-                <Link to='/listings/create' className='action-card'>
-                  <div className='action-icon'>🏠</div>
-                  <div className='action-text'>
-                    <h3>Create Listing</h3>
-                    <p>Add a new property</p>
-                  </div>
-                </Link>
+      {/* Quick Actions */}
+      <div className='quick-actions-section'>
+        <h2>Quick Actions</h2>
+        <div className='actions-grid'>
+          {user.isHost ? (
+            <>
+              <Link to='/add-property' className='action-card'>
+                <div className='action-icon'>🏠</div>
+                <div className='action-text'>
+                  <h3>Create Listing</h3>
+                  <p>Add a new property</p>
+                </div>
+              </Link>
 
-                <Link to='/host/listings' className='action-card'>
-                  <div className='action-icon'>📋</div>
-                  <div className='action-text'>
-                    <h3>Manage Listings</h3>
-                    <p>View and edit your properties</p>
-                  </div>
-                </Link>
+              <Link to='/my-properties' className='action-card'>
+                <div className='action-icon'>📋</div>
+                <div className='action-text'>
+                  <h3>Manage Listings</h3>
+                  <p>View and edit your properties</p>
+                </div>
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link to='/' className='action-card'>
+                <div className='action-icon'>🔍</div>
+                <div className='action-text'>
+                  <h3>Find Places</h3>
+                  <p>Search for accommodations</p>
+                </div>
+              </Link>
 
-                <Link to='/host/bookings' className='action-card'>
-                  <div className='action-icon'>📅</div>
-                  <div className='action-text'>
-                    <h3>Manage Bookings</h3>
-                    <p>View guest reservations</p>
-                  </div>
-                </Link>
-              </>
-            ) : (
-              <>
-                <Link to='/search' className='action-card'>
-                  <div className='action-icon'>🔍</div>
-                  <div className='action-text'>
-                    <h3>Find Places</h3>
-                    <p>Search for accommodations</p>
-                  </div>
-                </Link>
+              <Link to='/become-host' className='action-card'>
+                <div className='action-icon'>🏡</div>
+                <div className='action-text'>
+                  <h3>Become a Host</h3>
+                  <p>Start hosting your property</p>
+                </div>
+              </Link>
+            </>
+          )}
 
-                <Link to='/bookings' className='action-card'>
-                  <div className='action-icon'>📅</div>
-                  <div className='action-text'>
-                    <h3>My Bookings</h3>
-                    <p>View your reservations</p>
-                  </div>
-                </Link>
-
-                <Link to='/become-host' className='action-card'>
-                  <div className='action-icon'>🏡</div>
-                  <div className='action-text'>
-                    <h3>Become a Host</h3>
-                    <p>Start hosting your property</p>
-                  </div>
-                </Link>
-              </>
-            )}
-
-            <Link to='/profile/manage' className='action-card'>
-              <div className='action-icon'>⚙️</div>
-              <div className='action-text'>
-                <h3>Account Settings</h3>
-                <p>Manage your account</p>
-              </div>
-            </Link>
-          </div>
+          <Link to='/bookings' className='action-card'>
+            <div className='action-icon'>📅</div>
+            <div className='action-text'>
+              <h3>My Bookings</h3>
+              <p>View your reservations</p>
+            </div>
+          </Link>
         </div>
+      </div>
 
-        {/* Recent Activity */}
-        <div className='activity-section'>
-          <h2>Recent Activity</h2>
-          {loading ? (
-            <div className='loading-spinner'>Loading activities...</div>
-          ) : recentActivity.length > 0 ? (
-            <div className='activity-list'>
-              {recentActivity.slice(0, 5).map((activity, index) => (
-                <div key={index} className='activity-item'>
-                  <div className='activity-icon'>
-                    {getActivityIcon(activity.type)}
+      {/* Recent Activity */}
+      <div className='activity-section'>
+        <h2>Recent Bookings</h2>
+        {loading ? (
+          <div className='loading-spinner'>Loading activities...</div>
+        ) : recentActivity.length > 0 ? (
+          <div className='activity-list'>
+            {recentActivity.map((activity, index) => (
+              <div key={index} className='activity-item'>
+                <div className='activity-icon'>🏠</div>
+                <div className='activity-content'>
+                  <div className='activity-title'>{activity.title}</div>
+                  <div className='activity-description'>
+                    {activity.description}
                   </div>
-                  <div className='activity-content'>
-                    <div className='activity-title'>{activity.title}</div>
-                    <div className='activity-description'>
-                      {activity.description}
-                    </div>
-                    <div className='activity-date'>
+                  <div className='activity-meta'>
+                    <span className='activity-date'>
                       {formatDate(activity.createdAt)}
-                    </div>
+                    </span>
+                    <span
+                      className='activity-status'
+                      style={{
+                        backgroundColor: getStatusColor(activity.status),
+                        color: 'white',
+                        padding: '2px 8px',
+                        borderRadius: '12px',
+                        fontSize: '12px',
+                        marginLeft: '10px',
+                      }}
+                    >
+                      {activity.status}
+                    </span>
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className='no-activity'>
-              <p>No recent activity to show.</p>
-              <p>
-                Start by{' '}
-                {user.isHost ? 'creating a listing' : 'making a booking'}!
-              </p>
-            </div>
-          )}
-        </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className='no-activity'>
+            <p>No recent bookings to show.</p>
+            <p>
+              {user.isHost
+                ? 'Start by creating your first listing!'
+                : 'Start by booking your first stay!'}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

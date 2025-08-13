@@ -1,16 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, Link, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 
 const ResetPassword = () => {
-  const [searchParams] = useSearchParams();
-  const token = searchParams.get('token');
-  const email = searchParams.get('email');
+  const { token } = useParams();
+
+  console.log('ResetPassword token:', token);
 
   const [isResetForm, setIsResetForm] = useState(!!token);
+  const [isResetComplete, setIsResetComplete] = useState(false);
   const [formData, setFormData] = useState({
-    email: email || '',
+    email: '',
+    // email: email || '',
     password: '',
     confirmPassword: '',
   });
@@ -95,12 +97,11 @@ const ResetPassword = () => {
     }
 
     try {
-      const response = await axios.post('/api/auth/reset-password', {
-        token,
-        email: formData.email,
-        password: formData.password,
+      const response = await axios.post(`/api/auth/reset-password/${token}`, {
+        newPassword: formData.password,
       });
 
+      setIsResetComplete(true);
       setSuccess(
         'Password has been reset successfully! You can now login with your new password.'
       );
@@ -128,15 +129,22 @@ const ResetPassword = () => {
 
   // Verify token on component mount if present
   useEffect(() => {
-    if (token && !formData.email) {
+    let mounted = true;
+
+    if (token && !isResetComplete) {
       // Try to verify the token
       const verifyToken = async () => {
         try {
-          const response = await axios.post('/api/auth/verify-reset-token', {
-            token,
-          });
-          if (response.data.email) {
-            setFormData((prev) => ({ ...prev, email: response.data.email }));
+          const response = await axios.get(
+            `/api/auth/verify-reset-token/${token}`
+          );
+          if (mounted) {
+            if (response.data.email) {
+              setFormData((prev) => ({ ...prev, email: response.data.email }));
+            } else {
+              setError('Invalid reset token');
+              setIsResetForm(false);
+            }
           }
         } catch (error) {
           setError(
@@ -147,6 +155,10 @@ const ResetPassword = () => {
       };
       verifyToken();
     }
+
+    return () => {
+      mounted = false;
+    };
   }, [token, formData.email]);
 
   return (

@@ -65,6 +65,9 @@ const Login = () => {
               onChange={handleChange}
               required
             />
+            <div className='auth-switch forgot-password-link'>
+              <Link to='/auth/reset-password'>Forgot Password?</Link>
+            </div>
           </div>
 
           <button type='submit' disabled={loading} className='auth-button'>

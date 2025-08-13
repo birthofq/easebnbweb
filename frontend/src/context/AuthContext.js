@@ -136,7 +136,11 @@ export const AuthProvider = ({ children }) => {
   // Email verification methods
   const verifyEmail = async (token) => {
     try {
-      const response = await axios.post('/api/auth/verify-email', { token });
+      const response = await axios.get(
+        `/api/auth/confirm-email/${token}`
+        // `/api/auth/confirm-email?token=${token}`
+      );
+      // const response = await axios.post('/api/auth/verify-email', { token });
 
       // Update user state with verified email status
       if (response.data.user) {
@@ -161,7 +165,7 @@ export const AuthProvider = ({ children }) => {
   // Resend verification email
   const resendVerificationEmail = async (email) => {
     try {
-      const response = await axios.post('/api/auth/resend-verification', {
+      const response = await axios.post('/api/auth/resend-confirmation', {
         email,
       });
       return {

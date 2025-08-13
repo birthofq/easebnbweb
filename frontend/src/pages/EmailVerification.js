@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 const EmailVerification = () => {
@@ -8,13 +8,13 @@ const EmailVerification = () => {
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
-  const [searchParams] = useSearchParams();
   const { user, verifyEmail, resendVerificationEmail } = useAuth();
   const navigate = useNavigate();
 
   // Get token from URL params
-  const token = searchParams.get('token');
-  const email = searchParams.get('email');
+  const { token } = useParams();
+
+  console.log('ResetPassword token:', token);
 
   useEffect(() => {
     // If user is already verified, redirect to home
