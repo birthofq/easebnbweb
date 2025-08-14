@@ -3,6 +3,12 @@ const User = require('../models/User');
 const { auth } = require('../middleware/auth');
 const { sendEmail } = require('../utils/emailService');
 const router = express.Router();
+const {
+  documentUpload,
+  extractDocumentInfo,
+  deleteFromCloudinary,
+} = require('../config/cloudinary');
+const crypto = require('crypto');
 
 // Get user profile
 router.get('/profile', auth, async (req, res) => {
@@ -320,6 +326,400 @@ router.put('/tax-info', auth, async (req, res) => {
   }
 });
 
+// Utility function to encrypt sensitive data
+const encryptSensitiveData = (data) => {
+  const algorithm = 'aes-256-cbc';
+  const key = Buffer.from(
+    process.env.ENCRYPTION_KEY || crypto.randomBytes(32).toString('hex'),
+    'hex'
+  ).slice(0, 32);
+  const iv = crypto.randomBytes(16);
+
+  const cipher = crypto.createCipherGCM('aes-256-gcm', key);
+  cipher.setAAD(Buffer.from('sensitive-data'));
+
+  let encrypted = cipher.update(JSON.stringify(data), 'utf8', 'hex');
+  encrypted += cipher.final('hex');
+
+  const authTag = cipher.getAuthTag();
+
+  return {
+    encryptedData: encrypted,
+    iv: iv.toString('hex'),
+    authTag: authTag.toString('hex'),
+  };
+};
+
+// Document upload endpoint for host verification
+router.post(
+  '/upload-documents',
+  auth,
+  documentUpload.array('documents', 10),
+  async (req, res) => {
+    try {
+      const user = await User.findById(req.user._id);
+      if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+
+      if (!req.files || req.files.length === 0) {
+        return res.status(400).json({ message: 'No files uploaded' });
+      }
+
+      const uploadedDocuments = [];
+
+      for (const file of req.files) {
+        const documentInfo = extractDocumentInfo(file);
+
+        // Determine document type based on filename or metadata
+        const documentType = req.body.documentTypes
+          ? JSON.parse(req.body.documentTypes)[req.files.indexOf(file)]
+          : 'government_id'; // default type
+
+        const documentData = {
+          type: documentType,
+          documentName: documentInfo.originalName,
+          cloudinaryUrl: documentInfo.url,
+          cloudinaryPublicId: documentInfo.publicId,
+          fileFormat: documentInfo.format,
+        };
+
+        // Add to user's verification documents
+        user.verificationDocuments.push(documentData);
+        uploadedDocuments.push(documentData);
+      }
+
+      await user.save();
+
+      res.json({
+        message: `${uploadedDocuments.length} document(s) uploaded successfully`,
+        documents: uploadedDocuments.map((doc) => ({
+          type: doc.type,
+          documentName: doc.documentName,
+          uploadDate: doc.uploadDate,
+          verificationStatus: doc.verificationStatus,
+        })),
+      });
+    } catch (error) {
+      console.error('Document upload error:', error);
+
+      // Clean up uploaded files if database save fails
+      if (req.files) {
+        for (const file of req.files) {
+          try {
+            await deleteFromCloudinary(file.filename);
+          } catch (deleteError) {
+            console.error('Error cleaning up file:', deleteError);
+          }
+        }
+      }
+
+      res.status(500).json({
+        message: 'Document upload failed',
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Delete uploaded document
+router.delete('/documents/:documentId', auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const documentIndex = user.verificationDocuments.findIndex(
+      (doc) => doc._id.toString() === req.params.documentId
+    );
+
+    if (documentIndex === -1) {
+      return res.status(404).json({ message: 'Document not found' });
+    }
+
+    const document = user.verificationDocuments[documentIndex];
+
+    // Delete from Cloudinary
+    await deleteFromCloudinary(document.cloudinaryPublicId);
+
+    // Remove from user's documents
+    user.verificationDocuments.splice(documentIndex, 1);
+    await user.save();
+
+    res.json({ message: 'Document deleted successfully' });
+  } catch (error) {
+    console.error('Document deletion error:', error);
+    res.status(500).json({
+      message: 'Failed to delete document',
+      error: error.message,
+    });
+  }
+});
+
+// Enhanced become-host endpoint (POST for full application)
+router.post('/become-host', auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (user.isHost) {
+      return res.status(400).json({ message: 'User is already a host' });
+    }
+
+    if (!user.canBecomeHost()) {
+      return res.status(400).json({
+        message: 'Email confirmation required or application already pending',
+      });
+    }
+
+    // Extract and validate host application data
+    const {
+      phoneNumber,
+      about,
+      bankDetails,
+      address,
+      emergencyContact,
+      hostProfile,
+      taxInfo,
+      agreementAccepted,
+    } = req.body;
+
+    // Validate required fields
+    const requiredFields = {
+      phoneNumber: phoneNumber,
+      about: about,
+      'address.street': address?.street,
+      'address.city': address?.city,
+      'address.state': address?.state,
+      'address.country': address?.country,
+      'emergencyContact.name': emergencyContact?.name,
+      'emergencyContact.phone': emergencyContact?.phone,
+      'emergencyContact.relationship': emergencyContact?.relationship,
+    };
+
+    const missingFields = Object.entries(requiredFields)
+      .filter(([key, value]) => !value)
+      .map(([key]) => key);
+
+    if (missingFields.length > 0) {
+      return res.status(400).json({
+        message: `Missing required fields: ${missingFields.join(', ')}`,
+        missingFields,
+      });
+    }
+
+    if (!agreementAccepted) {
+      return res.status(400).json({
+        message: 'Host agreement must be accepted',
+      });
+    }
+
+    // Update user with host application data
+    user.phoneNumber = phoneNumber;
+    user.about = about;
+    user.address = { ...user.address, ...address };
+    user.emergencyContact = emergencyContact;
+
+    if (hostProfile) {
+      user.hostProfile = { ...user.hostProfile, ...hostProfile };
+    }
+
+    if (taxInfo) {
+      user.taxInfo = { ...user.taxInfo, ...taxInfo };
+    }
+
+    // Handle bank details with encryption
+    if (bankDetails) {
+      try {
+        // Encrypt sensitive bank information
+        const encryptedBankData = encryptSensitiveData(bankDetails);
+
+        user.bankDetails = {
+          accountHolderName: bankDetails.accountHolderName,
+          bankName: bankDetails.bankName,
+          accountType: bankDetails.accountType || 'checking',
+          encryptedDetails: JSON.stringify(encryptedBankData), // Store as JSON string
+          isVerified: false,
+        };
+      } catch (encryptionError) {
+        console.error('Bank details encryption error:', encryptionError);
+        // Fall back to storing non-sensitive fields only
+        user.bankDetails = {
+          accountHolderName: bankDetails.accountHolderName,
+          bankName: bankDetails.bankName,
+          accountType: bankDetails.accountType || 'checking',
+          isVerified: false,
+        };
+      }
+    }
+
+    // Update application steps
+    await user.updateApplicationStep('personalInfo');
+    if (bankDetails) await user.updateApplicationStep('bankDetails');
+    await user.updateApplicationStep('emergencyContact');
+    if (user.verificationDocuments.length > 0) {
+      await user.updateApplicationStep('documentVerification');
+    }
+    await user.updateApplicationStep('agreementSigned', {
+      ipAddress: req.ip || req.connection.remoteAddress,
+      userAgent: req.get('User-Agent'),
+    });
+
+    // Submit host application
+    await user.submitHostApplication();
+
+    // Log the application for admin review
+    console.log('✅ New host application submitted:', {
+      userId: user._id,
+      email: user.email,
+      name: `${user.firstName} ${user.lastName}`,
+      phoneNumber,
+      city: address?.city,
+      documentsSubmitted: user.verificationDocuments.length,
+      applicationProgress: user.applicationProgress,
+      timestamp: new Date().toISOString(),
+    });
+
+    res.json({
+      message:
+        'Host application submitted successfully! We will review your application and get back to you within 2-3 business days.',
+      user: {
+        id: user._id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        isHost: user.isHost,
+        role: user.role,
+        hostApplicationStatus: user.hostApplicationStatus,
+        applicationProgress: user.applicationProgress,
+      },
+    });
+  } catch (error) {
+    console.error('❌ Error processing host application:', error);
+    res.status(500).json({
+      message: 'Server error processing host application',
+      error: error.message,
+    });
+  }
+});
+
+// Simple become-host endpoint (PUT for basic status update)
+router.put('/become-host', auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (user.isHost) {
+      return res.status(400).json({ message: 'User is already a host' });
+    }
+
+    // Simple host status update (for backward compatibility)
+    user.isHost = true;
+    user.role = 'host';
+    user.hostApplicationStatus = 'approved'; // Auto-approve for simple flow
+    user.hostApprovedDate = new Date();
+
+    await user.save();
+
+    res.json({
+      message: 'Successfully became a host',
+      user: {
+        id: user._id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        isHost: user.isHost,
+        role: user.role,
+        hostApplicationStatus: user.hostApplicationStatus,
+      },
+    });
+  } catch (error) {
+    console.error('❌ Error updating host status:', error);
+    res.status(500).json({
+      message: 'Server error',
+      error: error.message,
+    });
+  }
+});
+
+// Get host application status
+router.get('/host-application-status', auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select(
+      'hostApplicationStatus applicationSteps verificationDocuments hostApplicationDate applicationProgress'
+    );
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.json({
+      hostApplicationStatus: user.hostApplicationStatus,
+      applicationDate: user.hostApplicationDate,
+      applicationProgress: user.applicationProgress,
+      applicationSteps: user.applicationSteps,
+      documentsUploaded: user.verificationDocuments.length,
+      documents: user.verificationDocuments.map((doc) => ({
+        id: doc._id,
+        type: doc.type,
+        documentName: doc.documentName,
+        uploadDate: doc.uploadDate,
+        verificationStatus: doc.verificationStatus,
+        rejectionReason: doc.rejectionReason,
+      })),
+    });
+  } catch (error) {
+    console.error('❌ Error fetching application status:', error);
+    res.status(500).json({
+      message: 'Server error',
+      error: error.message,
+    });
+  }
+});
+
+// Update application step
+router.patch('/host-application/step/:stepName', auth, async (req, res) => {
+  try {
+    const { stepName } = req.params;
+    const user = await User.findById(req.user._id);
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const validSteps = [
+      'personalInfo',
+      'bankDetails',
+      'emergencyContact',
+      'documentVerification',
+      'agreementSigned',
+    ];
+
+    if (!validSteps.includes(stepName)) {
+      return res.status(400).json({ message: 'Invalid step name' });
+    }
+
+    await user.updateApplicationStep(stepName, req.body);
+
+    res.json({
+      message: `Step ${stepName} updated successfully`,
+      applicationProgress: user.applicationProgress,
+      applicationSteps: user.applicationSteps,
+    });
+  } catch (error) {
+    console.error('❌ Error updating application step:', error);
+    res.status(500).json({
+      message: 'Server error',
+      error: error.message,
+    });
+  }
+});
+
 // Become a host (enhanced)
 router.put('/become-host', auth, async (req, res) => {
   try {
@@ -332,12 +732,47 @@ router.put('/become-host', auth, async (req, res) => {
       return res.status(400).json({ message: 'User is already a host' });
     }
 
+    // Extract host application data from request body
+    const {
+      phoneNumber,
+      about,
+      bankDetails,
+      documents,
+      address,
+      emergencyContact,
+    } = req.body;
+
+    // Update user with host information
     user.isHost = true;
-    user.role = 'host'; // Update role as well
+    user.role = 'host';
+
+    // Update additional host-specific fields if they exist in your User model
+    if (phoneNumber) user.phoneNumber = phoneNumber;
+    if (about) user.about = about;
+    if (address) user.address = address;
+    if (emergencyContact) user.emergencyContact = emergencyContact;
+
+    // In a real app, you would:
+    // 1. Save bankDetails securely (encrypted)
+    // 2. Process document uploads
+    // 3. Send for verification
+    // 4. Set user status to 'pending_verification'
+
+    // For now, we'll just save the basic host status
     await user.save();
 
+    // Log the application for admin review
+    console.log('New host application received:', {
+      userId: user._id,
+      email: user.email,
+      name: `${user.firstName} ${user.lastName}`,
+      phoneNumber,
+      documentsCount: documents?.length || 0,
+      timestamp: new Date().toISOString(),
+    });
+
     res.json({
-      message: 'Successfully became a host',
+      message: 'Host application submitted successfully',
       user: {
         id: user._id,
         firstName: user.firstName,
@@ -348,6 +783,7 @@ router.put('/become-host', auth, async (req, res) => {
       },
     });
   } catch (error) {
+    console.error('Error processing host application:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 });

@@ -14,6 +14,8 @@ const {
   adminPlatformSettings,
 } = require('../middleware/admin');
 
+const { auth, hasRole } = require('../middleware/auth');
+
 const router = express.Router();
 
 // ===== USER MANAGEMENT ROUTES =====
@@ -1410,5 +1412,662 @@ router.get('/analytics/revenue', adminAuth, async (req, res) => {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 });
+
+// Middleware to ensure only admins can access these routes
+const adminOnly = hasRole(['admin']);
+
+// Get all host applications with filtering
+router.get('/host-applications', auth, adminOnly, async (req, res) => {
+  try {
+    const {
+      status = 'pending',
+      page = 1,
+      limit = 20,
+      sortBy = 'hostApplicationDate',
+      sortOrder = 'desc',
+    } = req.query;
+
+    // Build filter query
+    let filter = {};
+
+    if (status === 'all') {
+      filter.hostApplicationStatus = {
+        $in: ['pending', 'under_review', 'approved', 'rejected'],
+      };
+    } else {
+      filter.hostApplicationStatus = status;
+    }
+
+    // Only include users who have applied to be hosts
+    filter.hostApplicationDate = { $exists: true };
+
+    // Calculate pagination
+    const skip = (page - 1) * parseInt(limit);
+    const sortDirection = sortOrder === 'desc' ? -1 : 1;
+
+    // Fetch applications with pagination
+    const applications = await User.find(filter)
+      .select(
+        `
+        firstName lastName email phoneNumber hostApplicationStatus hostApplicationDate
+        applicationProgress verificationDocuments address emergencyContact bankDetails
+        about hostProfile taxInfo createdAt updatedAt
+      `
+      )
+      .sort({ [sortBy]: sortDirection })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .lean();
+
+    // Get total count for pagination
+    const totalCount = await User.countDocuments(filter);
+    const totalPages = Math.ceil(totalCount / parseInt(limit));
+
+    // Add summary statistics
+    const stats = await User.aggregate([
+      { $match: { hostApplicationDate: { $exists: true } } },
+      {
+        $group: {
+          _id: '$hostApplicationStatus',
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    const statusStats = stats.reduce((acc, stat) => {
+      acc[stat._id] = stat.count;
+      return acc;
+    }, {});
+
+    res.json({
+      applications,
+      pagination: {
+        currentPage: parseInt(page),
+        totalPages,
+        totalCount,
+        hasNext: page < totalPages,
+        hasPrev: page > 1,
+      },
+      stats: statusStats,
+    });
+  } catch (error) {
+    console.error('Error fetching host applications:', error);
+    res.status(500).json({
+      message: 'Server error fetching applications',
+      error: error.message,
+    });
+  }
+});
+
+// Get single host application details
+router.get('/host-applications/:userId', auth, adminOnly, async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const application = await User.findById(userId)
+      .select(
+        `
+        firstName lastName email phoneNumber hostApplicationStatus hostApplicationDate
+        applicationProgress verificationDocuments address emergencyContact bankDetails
+        about hostProfile taxInfo createdAt updatedAt hostApprovedDate hostApprovedBy
+        hostRejectionReason backgroundCheck applicationSteps
+      `
+      )
+      .populate('hostApprovedBy', 'firstName lastName email')
+      .lean();
+
+    if (!application) {
+      return res.status(404).json({ message: 'Application not found' });
+    }
+
+    if (!application.hostApplicationDate) {
+      return res
+        .status(400)
+        .json({ message: 'User has not applied to be a host' });
+    }
+
+    res.json({ application });
+  } catch (error) {
+    console.error('Error fetching application details:', error);
+    res.status(500).json({
+      message: 'Server error fetching application details',
+      error: error.message,
+    });
+  }
+});
+
+// Approve host application
+router.post(
+  '/host-applications/:userId/approve',
+  auth,
+  adminOnly,
+  async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const { notes } = req.body;
+
+      const user = await User.findById(userId);
+      if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+
+      if (
+        user.hostApplicationStatus !== 'pending' &&
+        user.hostApplicationStatus !== 'under_review'
+      ) {
+        return res.status(400).json({
+          message: 'Application is not in a state that can be approved',
+        });
+      }
+
+      // Update user to host status
+      user.hostApplicationStatus = 'approved';
+      user.isHost = true;
+      user.role = 'host';
+      user.hostApprovedDate = new Date();
+      user.hostApprovedBy = req.user._id;
+
+      // Mark all application steps as completed
+      Object.keys(user.applicationSteps).forEach((step) => {
+        if (!user.applicationSteps[step].completed) {
+          user.applicationSteps[step].completed = true;
+          user.applicationSteps[step].completedDate = new Date();
+        }
+      });
+
+      // Auto-approve all pending documents
+      user.verificationDocuments.forEach((doc) => {
+        if (doc.verificationStatus === 'pending') {
+          doc.verificationStatus = 'approved';
+          doc.verifiedBy = req.user._id;
+          doc.verifiedDate = new Date();
+        }
+      });
+
+      await user.save();
+
+      // Log the approval
+      console.log('✅ Host application approved:', {
+        userId: user._id,
+        email: user.email,
+        approvedBy: req.user.email,
+        notes,
+        timestamp: new Date().toISOString(),
+      });
+
+      // TODO: Send approval email to user
+      // await sendHostApprovalEmail(user.email, user.firstName);
+
+      res.json({
+        message: 'Host application approved successfully',
+        user: {
+          id: user._id,
+          email: user.email,
+          hostApplicationStatus: user.hostApplicationStatus,
+          isHost: user.isHost,
+          role: user.role,
+          approvedDate: user.hostApprovedDate,
+        },
+      });
+    } catch (error) {
+      console.error('Error approving host application:', error);
+      res.status(500).json({
+        message: 'Server error approving application',
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Reject host application
+router.post(
+  '/host-applications/:userId/reject',
+  auth,
+  adminOnly,
+  async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const { reason } = req.body;
+
+      if (!reason || reason.trim().length === 0) {
+        return res
+          .status(400)
+          .json({ message: 'Rejection reason is required' });
+      }
+
+      const user = await User.findById(userId);
+      if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+
+      if (
+        user.hostApplicationStatus !== 'pending' &&
+        user.hostApplicationStatus !== 'under_review'
+      ) {
+        return res.status(400).json({
+          message: 'Application is not in a state that can be rejected',
+        });
+      }
+
+      // Update application status
+      user.hostApplicationStatus = 'rejected';
+      user.hostRejectionReason = reason.trim();
+      user.isHost = false;
+      user.role = 'user';
+
+      await user.save();
+
+      // Log the rejection
+      console.log('❌ Host application rejected:', {
+        userId: user._id,
+        email: user.email,
+        rejectedBy: req.user.email,
+        reason,
+        timestamp: new Date().toISOString(),
+      });
+
+      // TODO: Send rejection email to user
+      // await sendHostRejectionEmail(user.email, user.firstName, reason);
+
+      res.json({
+        message: 'Host application rejected',
+        user: {
+          id: user._id,
+          email: user.email,
+          hostApplicationStatus: user.hostApplicationStatus,
+          rejectionReason: user.hostRejectionReason,
+        },
+      });
+    } catch (error) {
+      console.error('Error rejecting host application:', error);
+      res.status(500).json({
+        message: 'Server error rejecting application',
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Request more information from applicant
+router.post(
+  '/host-applications/:userId/request_more_info',
+  auth,
+  adminOnly,
+  async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const { message, requiredActions } = req.body;
+
+      if (!message || message.trim().length === 0) {
+        return res.status(400).json({ message: 'Request message is required' });
+      }
+
+      const user = await User.findById(userId);
+      if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+
+      // Update status to under_review
+      user.hostApplicationStatus = 'under_review';
+
+      // Store the request in user data (you might want to create a separate collection for this)
+      if (!user.adminRequests) {
+        user.adminRequests = [];
+      }
+
+      user.adminRequests.push({
+        requestedBy: req.user._id,
+        message: message.trim(),
+        requiredActions: requiredActions || [],
+        requestedDate: new Date(),
+        status: 'pending',
+      });
+
+      await user.save();
+
+      // Log the request
+      console.log('📝 More info requested for host application:', {
+        userId: user._id,
+        email: user.email,
+        requestedBy: req.user.email,
+        message,
+        timestamp: new Date().toISOString(),
+      });
+
+      // TODO: Send email to user requesting more information
+      // await sendMoreInfoRequestEmail(user.email, user.firstName, message);
+
+      res.json({
+        message: 'More information requested from applicant',
+        user: {
+          id: user._id,
+          email: user.email,
+          hostApplicationStatus: user.hostApplicationStatus,
+        },
+      });
+    } catch (error) {
+      console.error('Error requesting more info:', error);
+      res.status(500).json({
+        message: 'Server error requesting more information',
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Approve individual document
+router.post(
+  '/documents/:userId/:documentId/approve',
+  auth,
+  adminOnly,
+  async (req, res) => {
+    try {
+      const { userId, documentId } = req.params;
+      const { notes } = req.body;
+
+      const user = await User.findById(userId);
+      if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+
+      const document = user.verificationDocuments.id(documentId);
+      if (!document) {
+        return res.status(404).json({ message: 'Document not found' });
+      }
+
+      // Update document status
+      document.verificationStatus = 'approved';
+      document.verifiedBy = req.user._id;
+      document.verifiedDate = new Date();
+      if (notes) document.notes = notes;
+
+      await user.save();
+
+      // Log the approval
+      console.log('✅ Document approved:', {
+        userId: user._id,
+        documentId,
+        documentType: document.type,
+        approvedBy: req.user.email,
+        timestamp: new Date().toISOString(),
+      });
+
+      res.json({
+        message: 'Document approved successfully',
+        document: {
+          id: document._id,
+          type: document.type,
+          verificationStatus: document.verificationStatus,
+          verifiedDate: document.verifiedDate,
+        },
+      });
+    } catch (error) {
+      console.error('Error approving document:', error);
+      res.status(500).json({
+        message: 'Server error approving document',
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Reject individual document
+router.post(
+  '/documents/:userId/:documentId/reject',
+  auth,
+  adminOnly,
+  async (req, res) => {
+    try {
+      const { userId, documentId } = req.params;
+      const { reason } = req.body;
+
+      if (!reason || reason.trim().length === 0) {
+        return res
+          .status(400)
+          .json({ message: 'Rejection reason is required' });
+      }
+
+      const user = await User.findById(userId);
+      if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+      }
+
+      const document = user.verificationDocuments.id(documentId);
+      if (!document) {
+        return res.status(404).json({ message: 'Document not found' });
+      }
+
+      // Update document status
+      document.verificationStatus = 'rejected';
+      document.rejectionReason = reason.trim();
+      document.verifiedBy = req.user._id;
+      document.verifiedDate = new Date();
+
+      await user.save();
+
+      // Log the rejection
+      console.log('❌ Document rejected:', {
+        userId: user._id,
+        documentId,
+        documentType: document.type,
+        rejectedBy: req.user.email,
+        reason,
+        timestamp: new Date().toISOString(),
+      });
+
+      res.json({
+        message: 'Document rejected',
+        document: {
+          id: document._id,
+          type: document.type,
+          verificationStatus: document.verificationStatus,
+          rejectionReason: document.rejectionReason,
+        },
+      });
+    } catch (error) {
+      console.error('Error rejecting document:', error);
+      res.status(500).json({
+        message: 'Server error rejecting document',
+        error: error.message,
+      });
+    }
+  }
+);
+
+// Get admin dashboard statistics
+router.get('/dashboard/stats', auth, adminOnly, async (req, res) => {
+  try {
+    // Get application statistics
+    const applicationStats = await User.aggregate([
+      { $match: { hostApplicationDate: { $exists: true } } },
+      {
+        $group: {
+          _id: '$hostApplicationStatus',
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    // Get recent applications (last 7 days)
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+    const recentApplications = await User.countDocuments({
+      hostApplicationDate: { $gte: sevenDaysAgo },
+    });
+
+    // Get document verification stats
+    const documentStats = await User.aggregate([
+      { $match: { 'verificationDocuments.0': { $exists: true } } },
+      { $unwind: '$verificationDocuments' },
+      {
+        $group: {
+          _id: '$verificationDocuments.verificationStatus',
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    // Format application stats
+    const formattedAppStats = applicationStats.reduce((acc, stat) => {
+      acc[stat._id] = stat.count;
+      return acc;
+    }, {});
+
+    // Format document stats
+    const formattedDocStats = documentStats.reduce((acc, stat) => {
+      acc[stat._id] = stat.count;
+      return acc;
+    }, {});
+
+    // Get pending items requiring attention
+    const pendingApplications = formattedAppStats.pending || 0;
+    const pendingDocuments = formattedDocStats.pending || 0;
+    const underReview = formattedAppStats.under_review || 0;
+
+    res.json({
+      applications: formattedAppStats,
+      documents: formattedDocStats,
+      recentApplications,
+      pendingItems: {
+        applications: pendingApplications,
+        documents: pendingDocuments,
+        underReview,
+        total: pendingApplications + pendingDocuments + underReview,
+      },
+      summary: {
+        totalApplications: applicationStats.reduce(
+          (sum, stat) => sum + stat.count,
+          0
+        ),
+        totalDocuments: documentStats.reduce(
+          (sum, stat) => sum + stat.count,
+          0
+        ),
+        approvalRate: formattedAppStats.approved
+          ? (
+              (formattedAppStats.approved /
+                (formattedAppStats.approved +
+                  (formattedAppStats.rejected || 0))) *
+              100
+            ).toFixed(1) + '%'
+          : '0%',
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching admin stats:', error);
+    res.status(500).json({
+      message: 'Server error fetching statistics',
+      error: error.message,
+    });
+  }
+});
+
+// Bulk actions for multiple applications
+router.post(
+  '/host-applications/bulk-action',
+  auth,
+  adminOnly,
+  async (req, res) => {
+    try {
+      const { action, userIds, reason, notes } = req.body;
+
+      if (
+        !action ||
+        !userIds ||
+        !Array.isArray(userIds) ||
+        userIds.length === 0
+      ) {
+        return res
+          .status(400)
+          .json({ message: 'Invalid bulk action parameters' });
+      }
+
+      const validActions = ['approve', 'reject', 'request_more_info'];
+      if (!validActions.includes(action)) {
+        return res.status(400).json({ message: 'Invalid action type' });
+      }
+
+      if ((action === 'reject' || action === 'request_more_info') && !reason) {
+        return res
+          .status(400)
+          .json({ message: 'Reason is required for this action' });
+      }
+
+      const results = [];
+
+      for (const userId of userIds) {
+        try {
+          const user = await User.findById(userId);
+          if (!user) {
+            results.push({
+              userId,
+              status: 'error',
+              message: 'User not found',
+            });
+            continue;
+          }
+
+          if (action === 'approve') {
+            user.hostApplicationStatus = 'approved';
+            user.isHost = true;
+            user.role = 'host';
+            user.hostApprovedDate = new Date();
+            user.hostApprovedBy = req.user._id;
+          } else if (action === 'reject') {
+            user.hostApplicationStatus = 'rejected';
+            user.hostRejectionReason = reason;
+            user.isHost = false;
+            user.role = 'user';
+          } else if (action === 'request_more_info') {
+            user.hostApplicationStatus = 'under_review';
+            if (!user.adminRequests) user.adminRequests = [];
+            user.adminRequests.push({
+              requestedBy: req.user._id,
+              message: reason,
+              requestedDate: new Date(),
+              status: 'pending',
+            });
+          }
+
+          await user.save();
+          results.push({
+            userId,
+            status: 'success',
+            message: `${action} completed`,
+          });
+        } catch (error) {
+          results.push({ userId, status: 'error', message: error.message });
+        }
+      }
+
+      // Log bulk action
+      console.log('📦 Bulk action performed:', {
+        action,
+        userIds,
+        performedBy: req.user.email,
+        successCount: results.filter((r) => r.status === 'success').length,
+        errorCount: results.filter((r) => r.status === 'error').length,
+        timestamp: new Date().toISOString(),
+      });
+
+      res.json({
+        message: `Bulk ${action} completed`,
+        results,
+        summary: {
+          total: userIds.length,
+          successful: results.filter((r) => r.status === 'success').length,
+          failed: results.filter((r) => r.status === 'error').length,
+        },
+      });
+    } catch (error) {
+      console.error('Error performing bulk action:', error);
+      res.status(500).json({
+        message: 'Server error performing bulk action',
+        error: error.message,
+      });
+    }
+  }
+);
 
 module.exports = router;
