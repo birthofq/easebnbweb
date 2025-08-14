@@ -518,7 +518,7 @@ const PropertyEdit = () => {
                     onClick={() => removeImage(index)}
                     className='remove-btn'
                   >
-                    Remove
+                    x
                   </button>
                 </div>
               ))}
