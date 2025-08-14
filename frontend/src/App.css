@@ -2690,10 +2690,12 @@ bar {
 .success-message {
   background: #d4edda;
   color: #155724;
-  padding: 15px;
-  border-radius: 8px;
+  padding: 15px 20px;
+  border-radius: 10px;
   margin-bottom: 20px;
   border: 1px solid #c3e6cb;
+  font-weight: 500;
+  text-align: center;
 }
 
 /* Error Message */
@@ -3443,36 +3445,43 @@ bar {
 /* Empty State */
 .empty-state {
   text-align: center;
-  padding: 60px 20px;
+  padding: 60px 40px;
   background: white;
-  border-radius: 12px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  border-radius: 15px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  margin-top: 20px;
 }
 
 .empty-icon {
   font-size: 4rem;
   margin-bottom: 20px;
+  opacity: 0.6;
 }
 
 .empty-state h3 {
   font-size: 1.5rem;
-  color: #333;
-  margin-bottom: 10px;
+  color: #495057;
+  margin-bottom: 12px;
+  font-weight: 600;
 }
 
 .empty-state p {
-  color: #666;
-  margin-bottom: 30px;
+  color: #6c757d;
+  font-size: 1rem;
+  line-height: 1.6;
+  margin-bottom: 20px;
 }
 
 .cta-button {
   background: #ff5a5f;
   color: white;
-  padding: 15px 30px;
+  padding: 12px 24px;
   border-radius: 8px;
   text-decoration: none;
   font-weight: 600;
   display: inline-block;
+  border: none;
+  cursor: pointer;
   transition: background 0.3s;
 }
 
@@ -3519,6 +3528,20 @@ bar {
 
   .filters-sidebar {
     order: 2;
+    max-width: none;
+    width: 100%;
+    position: relative;
+    top: 0;
+  }
+
+  .price-inputs {
+    gap: 8px;
+  }
+
+  .price-inputs input {
+    max-width: calc(50% - 16px);
+    padding: 8px;
+    font-size: 0.85rem;
   }
 
   .results-content {
@@ -3535,6 +3558,26 @@ bar {
   height: fit-content;
   position: sticky;
   top: 20px;
+  width: 100%;
+  max-width: 280px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.filter-section select {
+  width: 100%;
+  padding: 10px;
+  border: 2px solid #ddd;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  box-sizing: border-box;
+  background: white;
+}
+
+.filter-section select:focus {
+  outline: none;
+  border-color: #ff5a5f;
+  box-shadow: 0 0 0 3px rgba(255, 90, 95, 0.1);
 }
 
 .filters-header {
@@ -3585,19 +3628,32 @@ bar {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .price-inputs input {
   flex: 1;
+  min-width: 0;
+  max-width: calc(50% - 20px);
   padding: 10px;
   border: 2px solid #ddd;
   border-radius: 6px;
   font-size: 0.9rem;
+  box-sizing: border-box;
+}
+
+.price-inputs input:focus {
+  outline: none;
+  border-color: #ff5a5f;
+  box-shadow: 0 0 0 3px rgba(255, 90, 95, 0.1);
 }
 
 .price-inputs span {
   color: #666;
   font-size: 0.9rem;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Amenities Grid */

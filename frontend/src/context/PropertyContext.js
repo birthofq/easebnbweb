@@ -7,6 +7,11 @@ export const useProperty = () => {
   return useContext(PropertyContext);
 };
 
+// Configure axios defaults
+axios.defaults.baseURL =
+  process.env.REACT_APP_API_URL || 'http://localhost:5000';
+axios.defaults.timeout = 15000; // 15 second timeout
+
 export const PropertyProvider = ({ children }) => {
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -18,24 +23,35 @@ export const PropertyProvider = ({ children }) => {
     propertyType: '',
   });
 
-  // Set up axios defaults with auth token
+  // Enhanced auth config with better error handling
   const getAuthConfig = () => {
     const token = localStorage.getItem('token');
-    return {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    };
+    return token
+      ? {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      : {
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        };
   };
 
   const fetchProperties = async (params = {}) => {
     setLoading(true);
     try {
+      const config = getAuthConfig();
       const response = await axios.get('/api/properties', {
+        ...config,
         params: { ...filters, ...params },
       });
-      setProperties(response.data.properties || response.data);
-      return response.data;
+
+      const data = response.data;
+      setProperties(data.properties || data);
+      return data;
     } catch (error) {
       console.error('Error fetching properties:', error);
       return { properties: [], totalProperties: 0 };
@@ -47,9 +63,34 @@ export const PropertyProvider = ({ children }) => {
   const searchProperties = async (searchParams) => {
     setLoading(true);
     try {
-      const response = await axios.get('/api/properties/search', {
-        params: searchParams,
+      console.log('🔍 Searching with params:', searchParams);
+
+      // Clean up search parameters - remove empty values
+      const cleanParams = {};
+      Object.entries(searchParams).forEach(([key, value]) => {
+        if (value !== null && value !== undefined && value !== '') {
+          // Handle arrays (like amenities)
+          if (Array.isArray(value)) {
+            if (value.length > 0) {
+              cleanParams[key] = value.join(',');
+            }
+          } else {
+            cleanParams[key] = value;
+          }
+        }
       });
+
+      console.log('🧹 Clean params:', cleanParams);
+
+      const response = await axios.get('/api/properties/search', {
+        params: cleanParams,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      console.log('✅ Search response:', response.data);
+
       return {
         properties: response.data.properties || [],
         total: response.data.total || 0,
@@ -57,8 +98,20 @@ export const PropertyProvider = ({ children }) => {
         currentPage: response.data.currentPage || 1,
       };
     } catch (error) {
-      console.error('Error searching properties:', error);
-      throw error;
+      console.error('❌ Error searching properties:', {
+        message: error.message,
+        response: error.response?.data,
+        status: error.response?.status,
+        url: error.config?.url,
+      });
+
+      // Return empty results instead of throwing to prevent UI crashes
+      return {
+        properties: [],
+        total: 0,
+        totalPages: 1,
+        currentPage: 1,
+      };
     } finally {
       setLoading(false);
     }
@@ -66,7 +119,8 @@ export const PropertyProvider = ({ children }) => {
 
   const getProperty = async (id) => {
     try {
-      const response = await axios.get(`/api/properties/${id}`);
+      const config = getAuthConfig();
+      const response = await axios.get(`/api/properties/${id}`, config);
       return response.data;
     } catch (error) {
       console.error('Error fetching property:', error);
@@ -225,7 +279,9 @@ export const PropertyProvider = ({ children }) => {
       // Update local properties state
       setProperties((prev) =>
         prev.map((property) =>
-          property._id === id ? response.data.property : property
+          property._id === id
+            ? response.data.property || response.data
+            : property
         )
       );
 

@@ -13,6 +13,7 @@ const SearchResults = () => {
   const [totalResults, setTotalResults] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [hasSearched, setHasSearched] = useState(false); // Fixed: Added missing state
 
   // Search filters state
   const [filters, setFilters] = useState({
@@ -46,17 +47,23 @@ const SearchResults = () => {
 
     setFilters(newFilters);
     setCurrentPage(parseInt(searchParams.get('page')) || 1);
+
+    // Set hasSearched to true if we have search parameters
+    const hasParams = Object.values(newFilters).some((value) =>
+      Array.isArray(value) ? value.length > 0 : value !== ''
+    );
+    setHasSearched(hasParams);
   }, [location.search]);
 
-  // Perform search when filters change
-  useEffect(() => {
-    performSearch();
-  }, [filters, currentPage]);
-
+  // Enhanced search function with better error handling
   const performSearch = async () => {
+    if (!hasSearched) return;
+
+    setLoading(true);
+    setError('');
+
     try {
-      setLoading(true);
-      setError('');
+      console.log('🔍 Starting search with filters:', filters);
 
       const searchParams = {
         ...filters,
@@ -64,18 +71,34 @@ const SearchResults = () => {
         limit: 12,
       };
 
-      const response = await searchProperties(searchParams);
+      const data = await searchProperties(searchParams);
 
-      setProperties(response.properties || []);
-      setTotalResults(response.total || 0);
-      setTotalPages(response.totalPages || 1);
+      console.log('✅ Search completed successfully:', data);
+
+      setProperties(data.properties || []);
+      setTotalResults(data.total || 0);
+      setTotalPages(data.totalPages || 1);
+
+      if (data.properties && data.properties.length === 0 && data.total === 0) {
+        setError(
+          'No properties found matching your criteria. Try adjusting your filters.'
+        );
+      }
     } catch (err) {
-      setError('Failed to search properties. Please try again.');
-      console.error('Search error:', err);
+      console.error('❌ Search failed:', err);
+      setError('Search failed. Please check your connection and try again.');
+      setProperties([]);
+      setTotalResults(0);
+      setTotalPages(1);
     } finally {
       setLoading(false);
     }
   };
+
+  // Perform search when filters change
+  useEffect(() => {
+    performSearch();
+  }, [filters, currentPage, hasSearched]);
 
   const updateFilters = (newFilters) => {
     const updatedFilters = { ...filters, ...newFilters };
@@ -87,7 +110,9 @@ const SearchResults = () => {
     Object.entries(updatedFilters).forEach(([key, value]) => {
       if (value && value !== '') {
         if (Array.isArray(value)) {
-          searchParams.set(key, value.join(','));
+          if (value.length > 0) {
+            searchParams.set(key, value.join(','));
+          }
         } else {
           searchParams.set(key, value);
         }
@@ -159,8 +184,48 @@ const SearchResults = () => {
     { value: 'newest', label: 'Newest First' },
   ];
 
+  // Debug panel for development
+  // const DebugPanel = () => {
+  //   if (process.env.NODE_ENV !== 'development') return null;
+
+  //   return (
+  //     <div
+  //       style={{
+  //         background: '#f0f0f0',
+  //         padding: '10px',
+  //         margin: '10px 0',
+  //         fontSize: '12px',
+  //         border: '1px solid #ccc',
+  //       }}
+  //     >
+  //       <h4>🐛 Debug Info</h4>
+  //       <p>
+  //         <strong>Loading:</strong> {loading ? 'Yes' : 'No'}
+  //       </p>
+  //       <p>
+  //         <strong>Has Searched:</strong> {hasSearched ? 'Yes' : 'No'}
+  //       </p>
+  //       <p>
+  //         <strong>Error:</strong> {error || 'None'}
+  //       </p>
+  //       <p>
+  //         <strong>Properties Count:</strong> {properties?.length || 0}
+  //       </p>
+  //       <p>
+  //         <strong>Total Results:</strong> {totalResults}
+  //       </p>
+  //       <p>
+  //         <strong>Current Filters:</strong>
+  //       </p>
+  //       <pre>{JSON.stringify(filters, null, 2)}</pre>
+  //     </div>
+  //   );
+  // };
+
   return (
     <div className='search-results'>
+      {/* <DebugPanel /> */}
+
       <div className='search-header'>
         <div className='search-info'>
           <h1>
@@ -292,19 +357,7 @@ const SearchResults = () => {
             </div>
           )}
 
-          {/* No Results */}
-          {!loading && properties.length === 0 && (
-            <div className='no-results'>
-              <div className='no-results-icon'>🔍</div>
-              <h3>No properties found</h3>
-              <p>Try adjusting your search criteria or filters</p>
-              <button onClick={clearFilters} className='try-again-btn'>
-                Clear Filters and Try Again
-              </button>
-            </div>
-          )}
-
-          {/* Results Grid */}
+          {/* Properties Grid */}
           {!loading && properties.length > 0 && (
             <>
               <div className='properties-grid'>
@@ -325,36 +378,37 @@ const SearchResults = () => {
                   </button>
 
                   <div className='pagination-numbers'>
-                    {[...Array(totalPages)].map((_, i) => {
-                      const page = i + 1;
-                      if (
-                        page === 1 ||
-                        page === totalPages ||
-                        (page >= currentPage - 2 && page <= currentPage + 2)
-                      ) {
-                        return (
-                          <button
-                            key={page}
-                            onClick={() => handlePageChange(page)}
-                            className={`pagination-number ${
-                              currentPage === page ? 'active' : ''
-                            }`}
-                          >
-                            {page}
-                          </button>
-                        );
-                      } else if (
-                        page === currentPage - 3 ||
-                        page === currentPage + 3
-                      ) {
-                        return (
-                          <span key={page} className='pagination-ellipsis'>
-                            ...
-                          </span>
-                        );
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                      (page) => {
+                        if (
+                          page === 1 ||
+                          page === totalPages ||
+                          (page >= currentPage - 2 && page <= currentPage + 2)
+                        ) {
+                          return (
+                            <button
+                              key={page}
+                              onClick={() => handlePageChange(page)}
+                              className={`pagination-number ${
+                                page === currentPage ? 'active' : ''
+                              }`}
+                            >
+                              {page}
+                            </button>
+                          );
+                        } else if (
+                          page === currentPage - 3 ||
+                          page === currentPage + 3
+                        ) {
+                          return (
+                            <span key={page} className='pagination-ellipsis'>
+                              ...
+                            </span>
+                          );
+                        }
+                        return null;
                       }
-                      return null;
-                    })}
+                    )}
                   </div>
 
                   <button
@@ -367,6 +421,27 @@ const SearchResults = () => {
                 </div>
               )}
             </>
+          )}
+
+          {/* Empty State */}
+          {!loading && properties.length === 0 && !error && hasSearched && (
+            <div className='empty-state'>
+              <div className='empty-icon'>🏠</div>
+              <h3>No properties found</h3>
+              <p>Try adjusting your search criteria or filters</p>
+              <button onClick={clearFilters} className='cta-button'>
+                Clear Filters and Try Again
+              </button>
+            </div>
+          )}
+
+          {/* Initial State - No Search Performed */}
+          {!loading && !hasSearched && (
+            <div className='empty-state'>
+              <div className='empty-icon'>🔍</div>
+              <h3>Start your search</h3>
+              <p>Enter a location and dates to find available properties</p>
+            </div>
           )}
         </div>
       </div>
