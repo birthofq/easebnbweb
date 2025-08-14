@@ -26,6 +26,7 @@ import VerifyEmail from './pages/VerifyEmail';
 import VerifiedRoute from './components/VerifiedRoute';
 import AdminPanel from './pages/AdminPanel';
 import PropertyBookings from './pages/PropertyBookings';
+import AdminHostReview from './components/AdminHostReview';
 
 function App() {
   return (
@@ -68,6 +69,14 @@ function App() {
                   element={
                     <VerifiedRoute>
                       <AdminPanel />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/admin/host-review'
+                  element={
+                    <VerifiedRoute>
+                      <AdminHostReview />
                     </VerifiedRoute>
                   }
                 />
