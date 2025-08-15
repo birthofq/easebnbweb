@@ -1,178 +1,188 @@
+// backend/server.js - Updated with proper error handling and logging
 const express = require('express');
-const mongoose = require('mongoose');
 const cors = require('cors');
-const path = require('path');
-require('dotenv').config();
+const helmet = require('helmet');
+const compression = require('compression');
+const rateLimit = require('express-rate-limit');
+const mongoSanitize = require('express-mongo-sanitize');
+const hpp = require('hpp');
+const requestId = require('express-request-id');
+
+// Import configurations and middleware
+const { connectDB } = require('./config/database');
+const { logger, requestLogger } = require('./config/logger');
+const {
+  globalErrorHandler,
+  handleNotFound,
+  handleUncaughtException,
+  handleUnhandledRejection,
+  handleGracefulShutdown,
+  catchAsync,
+} = require('./middleware/errorHandler');
+
+const {
+  generalLimiter,
+  authLimiter,
+  uploadLimiter,
+  passwordResetLimiter,
+  bookingLimiter,
+} = require('./middleware/rateLimiting');
+
+const {
+  securityHeaders,
+  additionalSecurity,
+  fileUploadSecurity,
+  corsOptions,
+} = require('./middleware/security');
+
+const { sanitizeInput } = require('./middleware/validation');
+// const { compressionMiddleware, etagMiddleware } = require('./middleware/cache');
+
+// Import routes
+const authRoutes = require('./routes/auth');
+const userRoutes = require('./routes/users');
+const propertyRoutes = require('./routes/properties');
+const bookingRoutes = require('./routes/bookings');
+const reviewRoutes = require('./routes/reviews');
+const paymentRoutes = require('./routes/payments');
+const adminRoutes = require('./routes/admin');
+
+// Handle uncaught exceptions
+handleUncaughtException();
 
 const app = express();
 
-// Enhanced CORS configuration to fix XSRF issues
+// Trust proxy (important for rate limiting and IP detection)
+app.set('trust proxy', 1);
+
+// Request ID middleware (for tracing requests)
+app.use(requestId());
+
+// Security middleware
+app.use(helmet(securityHeaders));
+app.use(additionalSecurity);
+
+// CORS configuration
+app.use(cors(corsOptions));
+
+// Body parsing middleware
 app.use(
-  cors({
-    origin: [
-      'http://localhost:3000',
-      'http://localhost:3001',
-      'http://127.0.0.1:3000',
-      'http://127.0.0.1:3001',
-    ],
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'X-Requested-With',
-      'Accept',
-      'Origin',
-    ],
+  express.json({
+    limit: '10mb',
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    },
   })
 );
-
-// Handle preflight requests
-app.options('*', cors());
-
-// Body parsing middleware with larger limits
-app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Add request logging middleware for debugging
-app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} - ${req.method} ${req.url}`, {
-    params: req.params,
-    query: req.query,
-    body: req.method !== 'GET' ? req.body : undefined,
-  });
-  next();
-});
+// Compression middleware
+app.use(compressionMiddleware);
 
-// Disable XSRF for API routes
-app.use('/api', (req, res, next) => {
-  res.set('X-Content-Type-Options', 'nosniff');
-  res.set('X-Frame-Options', 'DENY');
-  res.set('X-XSS-Protection', '1; mode=block');
-  res.set('Access-Control-Allow-Credentials', 'true');
-  next();
-});
+// Data sanitization
+app.use(mongoSanitize()); // NoSQL injection prevention
+app.use(hpp()); // Parameter pollution prevention
+app.use(sanitizeInput); // XSS prevention
 
-// Routes
-app.use('/api/auth', require('./routes/auth'));
-app.use('/api/users', require('./routes/users'));
-app.use('/api/properties', require('./routes/properties'));
-app.use('/api/bookings', require('./routes/bookings'));
-app.use('/api/reviews', require('./routes/reviews'));
-app.use('/api/transactions', require('./routes/transactions'));
-app.use('/api/admin', require('./routes/admin'));
+// ETag middleware for caching
+app.use(etagMiddleware);
 
-// Error handling middleware
-app.use((error, req, res, next) => {
-  console.error('Global error handler:', {
-    message: error.message,
-    stack: error.stack,
-    url: req.url,
-    method: req.method,
-  });
+// Request logging
+app.use(requestLogger);
 
-  res.status(500).json({
-    message: 'Internal server error',
-    error:
-      process.env.NODE_ENV === 'development' ? error.message : 'Server error',
+// Health check endpoint (before rate limiting)
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    environment: process.env.NODE_ENV,
+    version: process.env.npm_package_version || '1.0.0',
   });
 });
 
-// 404 handler for API routes
-app.use('/api/*', (req, res) => {
-  res.status(404).json({
-    message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
-  });
-});
+// API documentation (if enabled)
+if (
+  process.env.NODE_ENV !== 'production' ||
+  process.env.ENABLE_DOCS === 'true'
+) {
+  const swaggerUi = require('swagger-ui-express');
+  const swaggerSpec = require('./config/swagger');
 
-// MongoDB connection with enhanced error handling
-const connectDB = async () => {
-  try {
-    const conn = await mongoose.connect(
-      process.env.MONGODB_URI || 'mongodb://localhost:27017/airbnb_clone',
-      {
-        useNewUrlParser: true,
-        useUnifiedTopology: true,
-      }
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  app.get('/api-docs.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.send(swaggerSpec);
+  });
+}
+
+// Rate limiting middleware
+app.use('/api/', generalLimiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot-password', passwordResetLimiter);
+app.use('/api/auth/reset-password', passwordResetLimiter);
+app.use('/api/bookings', bookingLimiter);
+app.use('/api/users/upload-documents', uploadLimiter);
+app.use('/api/properties/*/images', uploadLimiter);
+
+// File upload security
+app.use(fileUploadSecurity);
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/properties', propertyRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/admin', adminRoutes);
+
+// Catch unhandled routes
+app.all('*', handleNotFound);
+
+// Global error handling middleware (must be last)
+app.use(globalErrorHandler);
+
+// Database connection and server startup
+const startServer = catchAsync(async () => {
+  // Connect to database
+  await connectDB();
+
+  const PORT = process.env.PORT || 5000;
+
+  const server = app.listen(PORT, () => {
+    logger.info(
+      `🚀 Server running on port ${PORT} in ${
+        process.env.NODE_ENV || 'development'
+      } mode`
     );
+    console.log(`🚀 Server running on port ${PORT}`);
 
-    console.log(`✅ MongoDB connected: ${conn.connection.host}`);
-
-    // Test the connection with a simple query
-    try {
-      const collections = await mongoose.connection.db
-        .listCollections()
-        .toArray();
-      console.log(
-        '📊 Available collections:',
-        collections.map((c) => c.name)
-      );
-    } catch (error) {
-      console.error('Error listing collections:', error.message);
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`📚 API Documentation: http://localhost:${PORT}/api-docs`);
     }
-  } catch (error) {
-    console.error('❌ MongoDB connection error:', error.message);
-    process.exit(1);
-  }
-};
+  });
 
-// Handle MongoDB connection events
-mongoose.connection.on('error', (error) => {
-  console.error('❌ MongoDB connection error:', error);
+  // Handle unhandled promise rejections
+  handleUnhandledRejection(server);
+
+  // Handle graceful shutdown
+  handleGracefulShutdown(server);
+
+  return server;
 });
 
-mongoose.connection.on('disconnected', () => {
-  console.log('⚠️ MongoDB disconnected');
-});
-
-mongoose.connection.on('reconnected', () => {
-  console.log('✅ MongoDB reconnected');
-});
-
-// Environment check
-console.log('🔧 Environment Check:');
-console.log('NODE_ENV:', process.env.NODE_ENV || 'development');
-console.log(
-  'MONGODB_URI:',
-  process.env.MONGODB_URI ? '✅ Set' : '❌ Not set - using default'
-);
-console.log(
-  'JWT_SECRET:',
-  process.env.JWT_SECRET ? '✅ Set' : '❌ Not set - using default'
-);
-console.log('PORT:', process.env.PORT || '5000 (default)');
-
-// Connect to database
-connectDB();
-
-// Start server
-const PORT = process.env.PORT || 5000;
-const server = app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`📱 Frontend should connect to: http://localhost:${PORT}`);
-  console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
-});
-
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err) => {
-  console.error('❌ Unhandled Promise Rejection:', err.message);
-  server.close(() => {
+// Start the server
+if (require.main === module) {
+  startServer().catch((err) => {
+    logger.error('Failed to start server', {
+      error: err.message,
+      stack: err.stack,
+    });
+    console.error('Failed to start server:', err);
     process.exit(1);
   });
-});
-
-// Handle uncaught exceptions
-process.on('uncaughtException', (err) => {
-  console.error('❌ Uncaught Exception:', err.message);
-  process.exit(1);
-});
-
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('🔄 SIGTERM received. Shutting down gracefully...');
-  server.close(() => {
-    console.log('💤 Process terminated');
-  });
-});
+}
 
 module.exports = app;
