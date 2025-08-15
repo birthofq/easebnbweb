@@ -1,3 +1,4 @@
+// frontend/src/App.js - Updated with proper action props restored
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
@@ -25,8 +26,10 @@ import ResetPassword from './pages/ResetPassword';
 import VerifyEmail from './pages/VerifyEmail';
 import VerifiedRoute from './components/VerifiedRoute';
 import AdminPanel from './pages/AdminPanel';
-import PropertyBookings from './pages/PropertyBookings';
+import AdminDashboard from './components/AdminDashboard'; // Using existing component
 import AdminHostReview from './components/AdminHostReview';
+import PropertyBookings from './pages/PropertyBookings';
+import ManageUsers from './pages/ManageUsers';
 
 function App() {
   return (
@@ -56,6 +59,8 @@ function App() {
                   element={<ResetPassword />}
                 />
                 <Route path='/property/:id' element={<PropertyDetails />} />
+
+                {/* Protected User Routes with proper action props */}
                 <Route
                   path='/dashboard'
                   element={
@@ -65,18 +70,10 @@ function App() {
                   }
                 />
                 <Route
-                  path='/admin/dashboard'
+                  path='/profile'
                   element={
-                    <VerifiedRoute>
-                      <AdminPanel />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/admin/host-review'
-                  element={
-                    <VerifiedRoute>
-                      <AdminHostReview />
+                    <VerifiedRoute requireVerification={false}>
+                      <Profile />
                     </VerifiedRoute>
                   }
                 />
@@ -89,18 +86,26 @@ function App() {
                   }
                 />
                 <Route
-                  path='/add-property'
-                  element={
-                    <VerifiedRoute action='create_listing'>
-                      <AddProperty />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
                   path='/become-host'
                   element={
                     <VerifiedRoute action='become_host'>
                       <BecomeHost />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/my-properties'
+                  element={
+                    <VerifiedRoute action='view_host_dashboard'>
+                      <MyProperties />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/add-property'
+                  element={
+                    <VerifiedRoute action='create_listing'>
+                      <AddProperty />
                     </VerifiedRoute>
                   }
                 />
@@ -120,19 +125,13 @@ function App() {
                     </VerifiedRoute>
                   }
                 />
+
+                {/* Payment Routes */}
                 <Route
-                  path='/my-properties'
+                  path='/payment/initiate'
                   element={
-                    <VerifiedRoute action='view_host_dashboard'>
-                      <MyProperties />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/profile'
-                  element={
-                    <VerifiedRoute requireVerification={false}>
-                      <Profile />
+                    <VerifiedRoute>
+                      <PaymentInitiation />
                     </VerifiedRoute>
                   }
                 />
@@ -145,6 +144,14 @@ function App() {
                   }
                 />
                 <Route
+                  path='/payment/processing'
+                  element={
+                    <VerifiedRoute>
+                      <PaymentProcessing />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
                   path='/payment/processing/:bookingId'
                   element={
                     <VerifiedRoute>
@@ -153,10 +160,68 @@ function App() {
                   }
                 />
                 <Route
+                  path='/payment/history'
+                  element={
+                    <VerifiedRoute>
+                      <PaymentHistory />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
                   path='/payments/history'
                   element={
                     <VerifiedRoute>
                       <PaymentHistory />
+                    </VerifiedRoute>
+                  }
+                />
+
+                {/* Admin Routes - Using existing AdminDashboard component */}
+                <Route
+                  path='/admin'
+                  element={
+                    <VerifiedRoute>
+                      <AdminDashboard />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/admin/dashboard'
+                  element={
+                    <VerifiedRoute>
+                      <AdminDashboard />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/admin/panel'
+                  element={
+                    <VerifiedRoute>
+                      <AdminPanel />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/admin/users'
+                  element={
+                    <VerifiedRoute>
+                      <ManageUsers />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/admin/host-applications'
+                  element={
+                    <VerifiedRoute>
+                      <AdminHostReview />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/admin/host-review'
+                  element={
+                    <VerifiedRoute>
+                      <AdminHostReview />
                     </VerifiedRoute>
                   }
                 />
