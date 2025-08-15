@@ -1,66 +1,66 @@
 const mongoose = require('mongoose');
 
 // Database connection with optimization
-const connectDB = async () => {
-  try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI, {
-      // Connection pool optimization
-      maxPoolSize: 10, // Maintain up to 10 socket connections
-      serverSelectionTimeoutMS: 5000, // Keep trying to send operations for 5 seconds
-      socketTimeoutMS: 45000, // Close sockets after 45 seconds of inactivity
-      bufferCommands: false, // Disable mongoose buffering
-      bufferMaxEntries: 0, // Disable mongoose buffering
-
-      // Performance optimizations
-      readPreference: 'primary', // Read from primary for consistency
-      writeConcern: {
-        w: 'majority',
-        j: true, // Wait for journaling
-        wtimeout: 5000,
-      },
-    });
-
-    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
-
-    // Create indexes after connection
-    await createIndexes();
-
-    return conn;
-  } catch (error) {
-    console.error('❌ Database connection error:', error);
-    process.exit(1);
-  }
-};
-
 // const connectDB = async () => {
 //   try {
-//     const conn = await mongoose.connect(
-//       process.env.MONGODB_URI || 'mongodb://localhost:27017/airbnb_clone',
-//       {
-//         useNewUrlParser: true,
-//         useUnifiedTopology: true,
-//       }
-//     );
+//     const conn = await mongoose.connect(process.env.MONGODB_URI, {
+//       // Connection pool optimization
+//       maxPoolSize: 10, // Maintain up to 10 socket connections
+//       serverSelectionTimeoutMS: 5000, // Keep trying to send operations for 5 seconds
+//       socketTimeoutMS: 45000, // Close sockets after 45 seconds of inactivity
+//       bufferCommands: false, // Disable mongoose buffering
+//       bufferMaxEntries: 0, // Disable mongoose buffering
 
-//     console.log(`✅ MongoDB connected: ${conn.connection.host}`);
+//       // Performance optimizations
+//       readPreference: 'primary', // Read from primary for consistency
+//       writeConcern: {
+//         w: 'majority',
+//         j: true, // Wait for journaling
+//         wtimeout: 5000,
+//       },
+//     });
 
-//     // Test the connection with a simple query
-//     try {
-//       const collections = await mongoose.connection.db
-//         .listCollections()
-//         .toArray();
-//       console.log(
-//         '📊 Available collections:',
-//         collections.map((c) => c.name)
-//       );
-//     } catch (error) {
-//       console.error('Error listing collections:', error.message);
-//     }
+//     console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+
+//     // Create indexes after connection
+//     // await createIndexes();
+
+//     return conn;
 //   } catch (error) {
-//     console.error('❌ MongoDB connection error:', error.message);
+//     console.error('❌ Database connection error:', error);
 //     process.exit(1);
 //   }
 // };
+
+const connectDB = async () => {
+  try {
+    const conn = await mongoose.connect(
+      process.env.MONGODB_URI || 'mongodb://localhost:27017/airbnb_clone',
+      {
+        useNewUrlParser: true,
+        useUnifiedTopology: true,
+      }
+    );
+
+    console.log(`✅ MongoDB connected: ${conn.connection.host}`);
+
+    // Test the connection with a simple query
+    try {
+      const collections = await mongoose.connection.db
+        .listCollections()
+        .toArray();
+      console.log(
+        '📊 Available collections:',
+        collections.map((c) => c.name)
+      );
+    } catch (error) {
+      console.error('Error listing collections:', error.message);
+    }
+  } catch (error) {
+    console.error('❌ MongoDB connection error:', error.message);
+    process.exit(1);
+  }
+};
 
 // Handle MongoDB connection events
 mongoose.connection.on('error', (error) => {

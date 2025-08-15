@@ -61,7 +61,7 @@ function App() {
                 <Route path='/property/:id' element={<PropertyDetails />} />
 
                 {/* Protected User Routes with proper action props */}
-                <Route
+                {/* <Route
                   path='/dashboard'
                   element={
                     <VerifiedRoute>
@@ -69,10 +69,18 @@ function App() {
                     </VerifiedRoute>
                   }
                 />
+                  <Route
+                    path='/profile'
+                    element={
+                      <VerifiedRoute requireVerification={false}>
+                        <Profile />
+                      </VerifiedRoute>
+                    }
+                  /> */}
                 <Route
-                  path='/profile'
+                  path='/dashboard'
                   element={
-                    <VerifiedRoute requireVerification={false}>
+                    <VerifiedRoute>
                       <Profile />
                     </VerifiedRoute>
                   }

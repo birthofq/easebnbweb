@@ -1,5 +1,5 @@
 // backend/middleware/errorHandler.js
-const logger = require('../config/logger');
+const { logger } = require('../config/logger');
 
 // Custom error classes
 class AppError extends Error {
