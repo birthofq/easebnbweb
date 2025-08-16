@@ -1,0 +1,812 @@
+// frontend/public/manifest.json - PWA Manifest
+{
+  "name": "Khomphy - Vacation Rental Platform",
+  "short_name": "Khomphy",
+  "description": "Find and book unique accommodations worldwide with Khomphy",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#FF5A5F",
+  "background_color": "#ffffff",
+  "scope": "/",
+  "lang": "en-US",
+  "dir": "ltr",
+  "categories": ["travel", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icons/icon-72x72.png",
+      "sizes": "72x72",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-96x96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-128x128.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-144x144.png",
+      "sizes": "144x144",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-152x152.png",
+      "sizes": "152x152",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-384x384.png",
+      "sizes": "384x384",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Search Properties",
+      "short_name": "Search",
+      "description": "Search for vacation rentals",
+      "url": "/search",
+      "icons": [
+        {
+          "src": "/icons/search-96x96.png",
+          "sizes": "96x96"
+        }
+      ]
+    },
+    {
+      "name": "My Bookings",
+      "short_name": "Bookings",
+      "description": "View your bookings",
+      "url": "/bookings",
+      "icons": [
+        {
+          "src": "/icons/bookings-96x96.png",
+          "sizes": "96x96"
+        }
+      ]
+    },
+    {
+      "name": "Become a Host",
+      "short_name": "Host",
+      "description": "List your property",
+      "url": "/become-host",
+      "icons": [
+        {
+          "src": "/icons/host-96x96.png",
+          "sizes": "96x96"
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/mobile-home.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Home screen on mobile"
+    },
+    {
+      "src": "/screenshots/desktop-search.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Property search on desktop"
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "play",
+      "url": "https://play.google.com/store/apps/details?id=com.khomphy.app",
+      "id": "com.khomphy.app"
+    },
+    {
+      "platform": "itunes",
+      "url": "https://apps.apple.com/app/khomphy/id123456789"
+    }
+  ],
+  "prefer_related_applications": false
+}
+
+// frontend/public/sw.js - Service Worker
+const CACHE_NAME = 'khomphy-v1.0.0';
+const OFFLINE_PAGE = '/offline.html';
+
+// Assets to cache on install
+const CACHE_ASSETS = [
+  '/',
+  '/static/js/bundle.js',
+  '/static/css/main.css',
+  '/manifest.json',
+  '/offline.html',
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png'
+];
+
+// API endpoints to cache
+const API_CACHE_PATTERNS = [
+  '/api/properties',
+  '/api/auth/me'
+];
+
+// Install event - cache core assets
+self.addEventListener('install', event => {
+  console.log('Service Worker: Installing...');
+  
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => {
+        console.log('Service Worker: Caching core assets');
+        return cache.addAll(CACHE_ASSETS);
+      })
+      .then(() => {
+        console.log('Service Worker: Installed successfully');
+        return self.skipWaiting();
+      })
+      .catch(error => {
+        console.error('Service Worker: Installation failed', error);
+      })
+  );
+});
+
+// Activate event - clean up old caches
+self.addEventListener('activate', event => {
+  console.log('Service Worker: Activating...');
+  
+  event.waitUntil(
+    caches.keys()
+      .then(cacheNames => {
+        return Promise.all(
+          cacheNames
+            .filter(cacheName => cacheName !== CACHE_NAME)
+            .map(cacheName => {
+              console.log('Service Worker: Deleting old cache', cacheName);
+              return caches.delete(cacheName);
+            })
+        );
+      })
+      .then(() => {
+        console.log('Service Worker: Activated successfully');
+        return self.clients.claim();
+      })
+  );
+});
+
+// Fetch event - handle requests with cache strategies
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  const url = new URL(request.url);
+  
+  // Skip non-GET requests
+  if (request.method !== 'GET') {
+    return;
+  }
+  
+  // Handle navigation requests
+  if (request.mode === 'navigate') {
+    event.respondWith(handleNavigationRequest(request));
+    return;
+  }
+  
+  // Handle API requests
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(handleApiRequest(request));
+    return;
+  }
+  
+  // Handle static assets
+  if (isStaticAsset(url.pathname)) {
+    event.respondWith(handleStaticAsset(request));
+    return;
+  }
+  
+  // Handle images
+  if (isImageRequest(request)) {
+    event.respondWith(handleImageRequest(request));
+    return;
+  }
+  
+  // Default: network first
+  event.respondWith(
+    fetch(request).catch(() => {
+      return caches.match(request);
+    })
+  );
+});
+
+// Navigation request handler (network first, fallback to cache, then offline page)
+async function handleNavigationRequest(request) {
+  try {
+    // Try network first
+    const networkResponse = await fetch(request);
+    
+    // Cache successful responses
+    if (networkResponse.ok) {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, networkResponse.clone());
+    }
+    
+    return networkResponse;
+  } catch (error) {
+    console.log('Service Worker: Network failed, trying cache');
+    
+    // Try cache
+    const cachedResponse = await caches.match(request);
+    if (cachedResponse) {
+      return cachedResponse;
+    }
+    
+    // Fallback to offline page
+    return caches.match(OFFLINE_PAGE);
+  }
+}
+
+// API request handler (network first, cache as backup)
+async function handleApiRequest(request) {
+  const url = new URL(request.url);
+  
+  // Check if this API endpoint should be cached
+  const shouldCache = API_CACHE_PATTERNS.some(pattern => 
+    url.pathname.includes(pattern)
+  );
+  
+  try {
+    const networkResponse = await fetch(request);
+    
+    // Cache successful GET responses for cacheable endpoints
+    if (networkResponse.ok && shouldCache && request.method === 'GET') {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, networkResponse.clone());
+    }
+    
+    return networkResponse;
+  } catch (error) {
+    console.log('Service Worker: API network failed, trying cache');
+    
+    // Only return cached API responses for cacheable endpoints
+    if (shouldCache) {
+      const cachedResponse = await caches.match(request);
+      if (cachedResponse) {
+        return cachedResponse;
+      }
+    }
+    
+    // Return error response for non-cacheable API calls
+    return new Response(
+      JSON.stringify({ 
+        success: false, 
+        message: 'Network unavailable',
+        offline: true 
+      }),
+      {
+        status: 503,
+        statusText: 'Service Unavailable',
+        headers: { 'Content-Type': 'application/json' }
+      }
+    );
+  }
+}
+
+// Static asset handler (cache first)
+async function handleStaticAsset(request) {
+  const cachedResponse = await caches.match(request);
+  
+  if (cachedResponse) {
+    // Update cache in background
+    fetch(request).then(networkResponse => {
+      if (networkResponse.ok) {
+        caches.open(CACHE_NAME).then(cache => {
+          cache.put(request, networkResponse);
+        });
+      }
+    }).catch(() => {
+      // Ignore network errors for background updates
+    });
+    
+    return cachedResponse;
+  }
+  
+  // If not in cache, fetch from network and cache
+  try {
+    const networkResponse = await fetch(request);
+    
+    if (networkResponse.ok) {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, networkResponse.clone());
+    }
+    
+    return networkResponse;
+  } catch (error) {
+    console.log('Service Worker: Static asset failed to load');
+    throw error;
+  }
+}
+
+// Image request handler (cache first with stale-while-revalidate)
+async function handleImageRequest(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cachedResponse = await cache.match(request);
+  
+  // Return cached version immediately if available
+  if (cachedResponse) {
+    // Update in background
+    fetch(request).then(networkResponse => {
+      if (networkResponse.ok) {
+        cache.put(request, networkResponse);
+      }
+    }).catch(() => {
+      // Ignore network errors
+    });
+    
+    return cachedResponse;
+  }
+  
+  // Fetch from network and cache
+  try {
+    const networkResponse = await fetch(request);
+    
+    if (networkResponse.ok) {
+      cache.put(request, networkResponse.clone());
+    }
+    
+    return networkResponse;
+  } catch (error) {
+    // Return placeholder image for failed image requests
+    return new Response(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f0f0f0"/><text x="200" y="150" font-family="Arial" font-size="16" fill="#999" text-anchor="middle">Image Unavailable</text></svg>',
+      {
+        headers: { 'Content-Type': 'image/svg+xml' }
+      }
+    );
+  }
+}
+
+// Background sync for offline actions
+self.addEventListener('sync', event => {
+  if (event.tag === 'background-sync') {
+    event.waitUntil(doBackgroundSync());
+  }
+});
+
+// Push notifications
+self.addEventListener('push', event => {
+  const options = {
+    body: event.data ? event.data.text() : 'New update available',
+    icon: '/icons/icon-192x192.png',
+    badge: '/icons/badge-72x72.png',
+    vibrate: [100, 50, 100],
+    data: {
+      dateOfArrival: Date.now(),
+      primaryKey: 1
+    },
+    actions: [
+      {
+        action: 'explore',
+        title: 'View Details',
+        icon: '/icons/checkmark.png'
+      },
+      {
+        action: 'close',
+        title: 'Close',
+        icon: '/icons/xmark.png'
+      }
+    ]
+  };
+
+  event.waitUntil(
+    self.registration.showNotification('Khomphy', options)
+  );
+});
+
+// Notification click handler
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+
+  if (event.action === 'explore') {
+    event.waitUntil(
+      clients.openWindow('/')
+    );
+  }
+});
+
+// Helper functions
+function isStaticAsset(pathname) {
+  return pathname.startsWith('/static/') || 
+         pathname.endsWith('.js') || 
+         pathname.endsWith('.css') || 
+         pathname.endsWith('.woff2') || 
+         pathname.endsWith('.woff');
+}
+
+function isImageRequest(request) {
+  return request.destination === 'image' || 
+         request.url.includes('/images/') ||
+         /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(request.url);
+}
+
+async function doBackgroundSync() {
+  // Handle offline actions stored in IndexedDB
+  console.log('Service Worker: Performing background sync');
+  
+  try {
+    // This would typically sync offline data with the server
+    // For example, offline booking attempts, property favorites, etc.
+    
+    // Example: sync offline bookings
+    const offlineBookings = await getOfflineBookings();
+    for (const booking of offlineBookings) {
+      try {
+        await fetch('/api/bookings', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${booking.token}`
+          },
+          body: JSON.stringify(booking.data)
+        });
+        
+        // Remove from offline storage on success
+        await removeOfflineBooking(booking.id);
+      } catch (error) {
+        console.log('Failed to sync booking:', error);
+      }
+    }
+  } catch (error) {
+    console.error('Background sync failed:', error);
+  }
+}
+
+// IndexedDB helpers (simplified)
+async function getOfflineBookings() {
+  // Implementation would use IndexedDB to retrieve offline data
+  return [];
+}
+
+async function removeOfflineBooking(id) {
+  // Implementation would remove synced data from IndexedDB
+  console.log('Removed offline booking:', id);
+}
+
+// frontend/src/utils/pwaUtils.js - PWA Utility Functions
+export class PWAManager {
+  constructor() {
+    this.deferredPrompt = null;
+    this.isInstalled = false;
+    this.setupEventListeners();
+  }
+
+  setupEventListeners() {
+    // Listen for beforeinstallprompt event
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredPrompt = e;
+      this.showInstallBanner();
+    });
+
+    // Listen for app installed event
+    window.addEventListener('appinstalled', () => {
+      this.isInstalled = true;
+      this.hideInstallBanner();
+      this.trackInstallation();
+    });
+
+    // Check if already installed
+    if (window.matchMedia('(display-mode: standalone)').matches) {
+      this.isInstalled = true;
+    }
+  }
+
+  async promptInstall() {
+    if (!this.deferredPrompt) {
+      return false;
+    }
+
+    this.deferredPrompt.prompt();
+    const { outcome } = await this.deferredPrompt.userChoice;
+    
+    if (outcome === 'accepted') {
+      this.trackInstallation('accepted');
+    } else {
+      this.trackInstallation('dismissed');
+    }
+
+    this.deferredPrompt = null;
+    return outcome === 'accepted';
+  }
+
+  showInstallBanner() {
+    // Create and show install banner
+    const banner = document.createElement('div');
+    banner.id = 'install-banner';
+    banner.className = 'install-banner';
+    banner.innerHTML = `
+      <div class="install-banner-content">
+        <div class="install-banner-text">
+          <h3>Install Khomphy</h3>
+          <p>Get the full app experience with offline access and faster loading</p>
+        </div>
+        <div class="install-banner-actions">
+          <button id="install-button" class="btn btn-primary">Install</button>
+          <button id="dismiss-button" class="btn btn-secondary">Not now</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(banner);
+
+    // Add event listeners
+    document.getElementById('install-button').addEventListener('click', () => {
+      this.promptInstall();
+    });
+
+    document.getElementById('dismiss-button').addEventListener('click', () => {
+      this.hideInstallBanner();
+    });
+
+    // Show banner with animation
+    setTimeout(() => {
+      banner.classList.add('show');
+    }, 100);
+  }
+
+  hideInstallBanner() {
+    const banner = document.getElementById('install-banner');
+    if (banner) {
+      banner.classList.remove('show');
+      setTimeout(() => {
+        banner.remove();
+      }, 300);
+    }
+  }
+
+  trackInstallation(outcome = 'installed') {
+    // Track PWA installation analytics
+    if (window.gtag) {
+      window.gtag('event', 'pwa_install', {
+        event_category: 'PWA',
+        event_label: outcome,
+        value: 1
+      });
+    }
+
+    console.log('PWA installation tracked:', outcome);
+  }
+
+  async registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+      try {
+        const registration = await navigator.serviceWorker.register('/sw.js');
+        
+        registration.addEventListener('updatefound', () => {
+          const newWorker = registration.installing;
+          
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              this.showUpdateAvailable();
+            }
+          });
+        });
+
+        console.log('Service Worker registered successfully');
+        return registration;
+      } catch (error) {
+        console.error('Service Worker registration failed:', error);
+        throw error;
+      }
+    } else {
+      console.log('Service Worker not supported');
+      return null;
+    }
+  }
+
+  showUpdateAvailable() {
+    // Show update notification
+    const notification = document.createElement('div');
+    notification.className = 'update-notification';
+    notification.innerHTML = `
+      <div class="update-notification-content">
+        <p>A new version of Khomphy is available!</p>
+        <button id="update-button" class="btn btn-primary">Update Now</button>
+        <button id="dismiss-update" class="btn btn-secondary">Later</button>
+      </div>
+    `;
+
+    document.body.appendChild(notification);
+
+    document.getElementById('update-button').addEventListener('click', () => {
+      this.applyUpdate();
+    });
+
+    document.getElementById('dismiss-update').addEventListener('click', () => {
+      notification.remove();
+    });
+  }
+
+  async applyUpdate() {
+    const registration = await navigator.serviceWorker.getRegistration();
+    
+    if (registration && registration.waiting) {
+      registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      window.location.reload();
+    }
+  }
+
+  async requestNotificationPermission() {
+    if ('Notification' in window) {
+      const permission = await Notification.requestPermission();
+      
+      if (permission === 'granted') {
+        console.log('Notification permission granted');
+        await this.subscribeToPushNotifications();
+      }
+      
+      return permission;
+    }
+    
+    return 'not-supported';
+  }
+
+  async subscribeToPushNotifications() {
+    const registration = await navigator.serviceWorker.getRegistration();
+    
+    if (registration) {
+      try {
+        const subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: this.urlBase64ToUint8Array(process.env.REACT_APP_VAPID_PUBLIC_KEY)
+        });
+
+        // Send subscription to server
+        await fetch('/api/notifications/subscribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+          },
+          body: JSON.stringify(subscription)
+        });
+
+        console.log('Push notification subscription successful');
+        return subscription;
+      } catch (error) {
+        console.error('Push notification subscription failed:', error);
+        throw error;
+      }
+    }
+  }
+
+  urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding)
+      .replace(/-/g, '+')
+      .replace(/_/g, '/');
+
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  // Offline storage for critical actions
+  async storeOfflineAction(action, data) {
+    if ('indexedDB' in window) {
+      const db = await this.openDB();
+      const transaction = db.transaction(['offline_actions'], 'readwrite');
+      const store = transaction.objectStore('offline_actions');
+      
+      await store.add({
+        id: Date.now(),
+        action,
+        data,
+        timestamp: new Date().toISOString(),
+        synced: false
+      });
+
+      // Register background sync
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration && 'sync' in window.ServiceWorkerRegistration.prototype) {
+        await registration.sync.register('background-sync');
+      }
+    }
+  }
+
+  async openDB() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('KhomphyOffline', 1);
+      
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+      
+      request.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        
+        if (!db.objectStoreNames.contains('offline_actions')) {
+          const store = db.createObjectStore('offline_actions', { keyPath: 'id' });
+          store.createIndex('timestamp', 'timestamp');
+          store.createIndex('synced', 'synced');
+        }
+      };
+    });
+  }
+
+  // Check network status
+  isOnline() {
+    return navigator.onLine;
+  }
+
+  setupNetworkListeners() {
+    window.addEventListener('online', () => {
+      this.handleOnline();
+    });
+
+    window.addEventListener('offline', () => {
+      this.handleOffline();
+    });
+  }
+
+  handleOnline() {
+    console.log('Back online - syncing offline actions');
+    
+    // Show online notification
+    this.showNetworkStatus('online');
+    
+    // Trigger background sync
+    navigator.serviceWorker.getRegistration().then(registration => {
+      if (registration && 'sync' in window.ServiceWorkerRegistration.prototype) {
+        registration.sync.register('background-sync');
+      }
+    });
+  }
+
+  handleOffline() {
+    console.log('Gone offline - enabling offline mode');
+    this.showNetworkStatus('offline');
+  }
+
+  showNetworkStatus(status) {
+    const notification = document.createElement('div');
+    notification.className = `network-status ${status}`;
+    notification.textContent = status === 'online' 
+      ? 'Back online! Syncing your data...'
+      : 'You\'re offline. Some features may be limited.';
+    
+    document.body.appendChild(notification);
+    
+    setTimeout(() => {
+      notification.classList.add('show');
+    }, 100);
+    
+    setTimeout(() => {
+      notification.classList.remove('show');
+      setTimeout(() => notification.remove(), 300);
+    }, 3000);
+  }
+}
+
+// Initialize PWA Manager
+export const pwaManager = new PWAManager();

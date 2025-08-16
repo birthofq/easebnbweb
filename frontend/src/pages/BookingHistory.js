@@ -201,9 +201,9 @@ const BookingHistory = () => {
 
   return (
     <div className='booking-history'>
-      <div className='page-header'>
+      <div className='.booking-history-page-header'>
         <h1>My Bookings</h1>
-        <div className='filter-buttons'>
+        <div className='booking-history-filter-buttons'>
           <button
             className={filter === 'all' ? 'active' : ''}
             onClick={() => setFilter('all')}

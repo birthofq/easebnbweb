@@ -117,7 +117,7 @@ const logger = winston.createLogger({
     (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
   format: customFormat,
   defaultMeta: {
-    service: 'easebnb-api',
+    service: 'khomphy-api',
     environment: process.env.NODE_ENV || 'development',
     version: process.env.npm_package_version || '1.0.0',
   },
@@ -176,7 +176,7 @@ const auditLogger = winston.createLogger({
     winston.format.json()
   ),
   defaultMeta: {
-    service: 'easebnb-audit',
+    service: 'khomphy-audit',
     environment: process.env.NODE_ENV || 'development',
   },
   transports: [

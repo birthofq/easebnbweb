@@ -1,7 +1,7 @@
 {
   "name": "airbnb-clone-backend",
   "version": "1.0.0",
-  "description": "Backend for Easebnb - A comprehensive vacation rental platform",
+  "description": "Backend for Khomphy - A comprehensive vacation rental platform",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -72,10 +72,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/birthofq/easebnbweb.git"
+    "url": "git+https://github.com/birthofq/khomphyweb.git"
   },
   "bugs": {
-    "url": "https://github.com/birthofq/easebnbweb/issues"
+    "url": "https://github.com/birthofq/khomphyweb/issues"
   },
-  "homepage": "https://github.com/birthofq/easebnbweb#readme"
+  "homepage": "https://github.com/birthofq/khomphyweb#readme"
 }

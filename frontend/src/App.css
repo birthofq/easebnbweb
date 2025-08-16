@@ -953,30 +953,31 @@ body {
   padding: 20px;
 }
 
-.page-header {
+.booking-history-page-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 40px;
+  background-color: pink;
 }
 
 @media screen and (max-width: 768px) {
-  .page-header {
+  .booking-history-page-header {
     flex-direction: column;
   }
 }
 
-.page-header h1 {
+.booking-history-page-header h1 {
   font-size: 2.5rem;
   color: #333;
 }
 
-.filter-buttons {
+.booking-history-filter-buttons {
   display: flex;
   gap: 10px;
 }
 
-.filter-buttons button {
+.booking-history-filter-buttons button {
   padding: 8px 16px;
   border: 2px solid #ddd;
   background: white;
@@ -985,7 +986,7 @@ body {
   transition: all 0.3s;
 }
 
-.filter-buttons button.active {
+.booking-history-filter-buttons button.active {
   background: #fe734a;
   color: white;
 }
