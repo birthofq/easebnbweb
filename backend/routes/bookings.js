@@ -508,12 +508,10 @@ router.get('/property/:propertyId', auth, async (req, res) => {
 
     // Check if user is the property owner
     if (property.host.toString() !== req.user._id.toString()) {
-      return res
-        .status(403)
-        .json({
-          message:
-            'Access denied. You can only view bookings for your own properties.',
-        });
+      return res.status(403).json({
+        message:
+          'Access denied. You can only view bookings for your own properties.',
+      });
     }
 
     // Get all bookings for this property
@@ -549,12 +547,10 @@ router.put('/:bookingId/status', auth, async (req, res) => {
 
     // Check if user is the property owner
     if (booking.property.host.toString() !== req.user._id.toString()) {
-      return res
-        .status(403)
-        .json({
-          message:
-            'Access denied. You can only update bookings for your own properties.',
-        });
+      return res.status(403).json({
+        message:
+          'Access denied. You can only update bookings for your own properties.',
+      });
     }
 
     // Validate status transitions
