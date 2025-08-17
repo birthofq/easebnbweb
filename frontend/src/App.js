@@ -16,9 +16,6 @@ import BecomeHost from './pages/BecomeHost';
 import MyProperties from './pages/MyProperties';
 import SearchResults from './pages/SearchResults';
 import EditProperty from './pages/EditProperty';
-import PaymentInitiation from './components/payments/PaymentInitiation';
-import PaymentProcessing from './components/payments/PaymentProcessing';
-import PaymentHistory from './components/payments/PaymentHistory';
 import './App.css';
 import { PaymentProvider } from './context/PaymentContext';
 import EmailVerification from './pages/EmailVerification';
@@ -130,56 +127,6 @@ function App() {
                   element={
                     <VerifiedRoute action='view_host_dashboard'>
                       <PropertyBookings />
-                    </VerifiedRoute>
-                  }
-                />
-
-                {/* Payment Routes */}
-                <Route
-                  path='/payment/initiate'
-                  element={
-                    <VerifiedRoute>
-                      <PaymentInitiation />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/payment/initiate/:bookingId'
-                  element={
-                    <VerifiedRoute>
-                      <PaymentInitiation />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/payment/processing'
-                  element={
-                    <VerifiedRoute>
-                      <PaymentProcessing />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/payment/processing/:bookingId'
-                  element={
-                    <VerifiedRoute>
-                      <PaymentProcessing />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/payment/history'
-                  element={
-                    <VerifiedRoute>
-                      <PaymentHistory />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path='/payments/history'
-                  element={
-                    <VerifiedRoute>
-                      <PaymentHistory />
                     </VerifiedRoute>
                   }
                 />
