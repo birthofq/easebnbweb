@@ -1,10 +1,13 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
 const User = require('../models/User');
 const { auth } = require('../middleware/auth');
 const { sendTemplatedEmail } = require('../utils/emailService');
 const router = express.Router();
+const mongoose = require('mongoose');
+const Property = require('../models/Property');
+const Booking = require('../models/Booking');
+const Review = require('../models/Review');
 
 /**
  * @swagger
@@ -931,6 +934,267 @@ router.get('/me', auth, async (req, res) => {
     res.json(user);
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Delete user account (CASCADE DELETE)
+router.delete('/account', auth, async (req, res) => {
+  try {
+    const userId = req.user._id;
+
+    // Get user to check if they are a host
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // Start transaction for atomic operations
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+      // 1. Delete all bookings where user is the guest
+      const deletedGuestBookings = await Booking.deleteMany(
+        { guest: userId },
+        { session }
+      );
+
+      // 2. If user is a host, handle their properties
+      if (user.isHost) {
+        // Find all properties owned by this host
+        const hostProperties = await Property.find({ host: userId }, null, {
+          session,
+        });
+
+        for (const property of hostProperties) {
+          // Check if any property has active bookings
+          const activeBookings = await Booking.find(
+            {
+              property: property._id,
+              status: { $in: ['pending', 'confirmed', 'checked-in'] },
+            },
+            null,
+            { session }
+          );
+
+          if (activeBookings.length > 0) {
+            // Cannot delete account - has active bookings
+            await session.abortTransaction();
+            return res.status(400).json({
+              message:
+                'Cannot delete account. You have active bookings for your properties. Please wait for all bookings to complete or be cancelled.',
+              activeBookings: activeBookings.length,
+            });
+          }
+
+          // Check for completed bookings (preserve data integrity)
+          const completedBookings = await Booking.find(
+            {
+              property: property._id,
+              status: 'completed',
+            },
+            null,
+            { session }
+          );
+
+          if (completedBookings.length > 0) {
+            // Archive the property instead of deleting to preserve booking history
+            await Property.findByIdAndUpdate(
+              property._id,
+              {
+                isActive: false,
+                isArchived: true,
+                archivedAt: new Date(),
+                title: `[DELETED USER] ${property.title}`,
+                description: 'Property owner account deleted',
+              },
+              { session }
+            );
+          } else {
+            // No bookings - safe to delete property completely
+            await Property.findByIdAndDelete(property._id, { session });
+          }
+        }
+
+        // Delete reviews for host's properties
+        await Review.deleteMany(
+          {
+            property: { $in: hostProperties.map((p) => p._id) },
+          },
+          { session }
+        );
+      }
+
+      // 3. Delete reviews written by this user
+      await Review.deleteMany({ guest: userId }, { session });
+
+      // 4. Handle transactions (if Transaction model exists)
+      try {
+        const Transaction = require('../models/Transaction');
+        await Transaction.deleteMany(
+          {
+            $or: [{ guest: userId }, { host: userId }],
+          },
+          { session }
+        );
+      } catch (error) {
+        // Transaction model might not exist, continue
+        console.log(
+          'Transaction model not found, skipping transaction cleanup'
+        );
+      }
+
+      // 5. Clean up any file uploads associated with the user
+      if (user.verificationDocuments && user.verificationDocuments.length > 0) {
+        // Delete files from cloud storage (if using Cloudinary)
+        for (const doc of user.verificationDocuments) {
+          try {
+            if (doc.cloudinaryPublicId) {
+              const cloudinary = require('cloudinary').v2;
+              await cloudinary.uploader.destroy(doc.cloudinaryPublicId);
+            }
+          } catch (cloudinaryError) {
+            console.error(
+              'Error deleting file from Cloudinary:',
+              cloudinaryError
+            );
+            // Continue with deletion even if file cleanup fails
+          }
+        }
+      }
+
+      // 6. Finally, delete the user account
+      await User.findByIdAndDelete(userId, { session });
+
+      // Commit the transaction
+      await session.commitTransaction();
+
+      // Log the account deletion for audit purposes
+      console.log(
+        `User account deleted: ${user.email} (ID: ${userId}) at ${new Date()}`
+      );
+
+      res.json({
+        message: 'Account deleted successfully',
+        deletedData: {
+          guestBookings: deletedGuestBookings.deletedCount,
+          propertiesHandled: user.isHost ? hostProperties.length : 0,
+        },
+      });
+    } catch (transactionError) {
+      await session.abortTransaction();
+      throw transactionError;
+    } finally {
+      session.endSession();
+    }
+  } catch (error) {
+    console.error('Delete account error:', error);
+    res.status(500).json({
+      message: 'Failed to delete account',
+      error: error.message,
+    });
+  }
+});
+
+// Change Password (for authenticated users)
+router.put('/change-password', auth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+    const userId = req.user._id;
+
+    // Validate required fields
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      return res.status(400).json({
+        message:
+          'Current password, new password, and confirmation are required',
+      });
+    }
+
+    // Validate new password confirmation
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        message: 'New password and confirmation do not match',
+      });
+    }
+
+    // Validate new password strength
+    const passwordRegex =
+      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+    if (!passwordRegex.test(newPassword)) {
+      return res.status(400).json({
+        message:
+          'New password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character',
+      });
+    }
+
+    // Check if new password is different from current password
+    if (currentPassword === newPassword) {
+      return res.status(400).json({
+        message: 'New password must be different from current password',
+      });
+    }
+
+    // Find user and verify current password
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // Verify current password
+    const isCurrentPasswordValid = await user.comparePassword(currentPassword);
+    if (!isCurrentPasswordValid) {
+      return res.status(400).json({
+        message: 'Current password is incorrect',
+      });
+    }
+
+    // Update password (the pre-save middleware will hash it automatically)
+    user.password = newPassword;
+
+    // Optional: Add password change tracking
+    // user.passwordChangedAt = new Date();
+
+    // Clear any existing password reset tokens (security measure)
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+
+    // Clear any login attempts/locks
+    user.loginAttempts = undefined;
+    user.lockUntil = undefined;
+
+    await user.save();
+
+    // Send confirmation email (optional but recommended)
+    try {
+      await sendTemplatedEmail(user.email, 'passwordChangeSuccess', {
+        name: user.firstName,
+        timestamp: new Date().toLocaleString(),
+      });
+    } catch (emailError) {
+      console.error(
+        'Failed to send password change confirmation email:',
+        emailError
+      );
+      // Don't fail the request if email sending fails
+    }
+
+    // Log the password change for security audit
+    console.log(
+      `Password changed for user: ${
+        user.email
+      } (ID: ${userId}) at ${new Date()}`
+    );
+
+    res.json({
+      message: 'Password changed successfully',
+      timestamp: new Date(),
+    });
+  } catch (error) {
+    console.error('Change password error:', error);
+    res.status(500).json({
+      message: 'Failed to change password',
+      error: error.message,
+    });
   }
 });
 

@@ -1,24 +1,43 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 
-const ProfileManagement = () => {
+const ProfileManagement = ({ defaultEditMode = false }) => {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('profile');
+  const [isEditing, setIsEditing] = useState(defaultEditMode);
+  const [loading, setLoading] = useState(false);
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState('');
+
+  // Separate state for password form
+  const [passwordData, setPasswordData] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmNewPassword: '',
+  });
+
+  // Separate state for profile form
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
     email: '',
     phone: '',
     bio: '',
-    currentPassword: '',
-    newPassword: '',
-    confirmNewPassword: '',
   });
-  const [isEditing, setIsEditing] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState('profile');
+
+  // Password strength indicator
+  const [passwordStrength, setPasswordStrength] = useState({
+    score: 0,
+    message: '',
+    color: '#dc3545',
+  });
 
   useEffect(() => {
     if (user) {
@@ -28,45 +47,110 @@ const ProfileManagement = () => {
         email: user.email || '',
         phone: user.phone || '',
         bio: user.bio || '',
-        currentPassword: '',
-        newPassword: '',
-        confirmNewPassword: '',
       });
     }
   }, [user]);
 
-  const handleChange = (e) => {
+  // Password strength checker
+  const checkPasswordStrength = (password) => {
+    let score = 0;
+    let message = '';
+    let color = '#dc3545';
+
+    if (password.length === 0) {
+      return { score: 0, message: '', color: '#dc3545' };
+    }
+
+    // Length check
+    if (password.length >= 8) score += 1;
+    else
+      return {
+        score: 0,
+        message: 'At least 8 characters required',
+        color: '#dc3545',
+      };
+
+    // Uppercase check
+    if (/[A-Z]/.test(password)) score += 1;
+
+    // Lowercase check
+    if (/[a-z]/.test(password)) score += 1;
+
+    // Number check
+    if (/\d/.test(password)) score += 1;
+
+    // Special character check
+    if (/[@$!%*?&]/.test(password)) score += 1;
+
+    switch (score) {
+      case 1:
+      case 2:
+        message = 'Weak password';
+        color = '#dc3545';
+        break;
+      case 3:
+        message = 'Fair password';
+        color = '#ffc107';
+        break;
+      case 4:
+        message = 'Good password';
+        color = '#fd7e14';
+        break;
+      case 5:
+        message = 'Strong password';
+        color = '#28a745';
+        break;
+      default:
+        message = 'Very weak password';
+        color = '#dc3545';
+    }
+
+    return { score, message, color };
+  };
+
+  const handleProfileChange = (e) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value,
     });
-    // Clear messages when user starts typing
-    if (error) setError('');
-    if (success) setSuccess('');
+  };
+
+  const handlePasswordChange = (e) => {
+    const { name, value } = e.target;
+    setPasswordData({
+      ...passwordData,
+      [name]: value,
+    });
+
+    // Check password strength for new password
+    if (name === 'newPassword') {
+      setPasswordStrength(checkPasswordStrength(value));
+    }
+
+    // Clear errors when user starts typing
+    if (passwordError) setPasswordError('');
   };
 
   const handleProfileUpdate = async (e) => {
     e.preventDefault();
+    setLoading(true);
     setError('');
     setSuccess('');
-    setLoading(true);
 
     try {
-      const profileData = {
+      const response = await axios.put('/api/users/profile', {
         firstName: formData.firstName,
         lastName: formData.lastName,
         email: formData.email,
         phone: formData.phone,
         bio: formData.bio,
-      };
-
-      const response = await axios.put('/api/auth/profile', profileData);
+      });
 
       setSuccess('Profile updated successfully!');
       setIsEditing(false);
 
       // Update user context if needed
-      // You might want to add an updateUser method to your AuthContext
+      // You might want to call a context method to refresh user data
     } catch (error) {
       setError(error.response?.data?.message || 'Failed to update profile');
     } finally {
@@ -74,54 +158,116 @@ const ProfileManagement = () => {
     }
   };
 
-  const handlePasswordChange = async (e) => {
+  const handlePasswordSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    setSuccess('');
+    setPasswordLoading(true);
+    setPasswordError('');
+    setPasswordSuccess('');
 
-    if (formData.newPassword !== formData.confirmNewPassword) {
-      setError('New passwords do not match');
+    // Client-side validation
+    if (passwordData.newPassword !== passwordData.confirmNewPassword) {
+      setPasswordError('New passwords do not match');
+      setPasswordLoading(false);
       return;
     }
 
-    if (formData.newPassword.length < 6) {
-      setError('New password must be at least 6 characters long');
+    if (passwordStrength.score < 4) {
+      setPasswordError('Please choose a stronger password');
+      setPasswordLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (passwordData.currentPassword === passwordData.newPassword) {
+      setPasswordError('New password must be different from current password');
+      setPasswordLoading(false);
+      return;
+    }
 
     try {
-      await axios.put('/api/auth/change-password', {
-        currentPassword: formData.currentPassword,
-        newPassword: formData.newPassword,
+      const response = await axios.put('/api/auth/change-password', {
+        currentPassword: passwordData.currentPassword,
+        newPassword: passwordData.newPassword,
+        confirmPassword: passwordData.confirmNewPassword,
       });
 
-      setSuccess('Password changed successfully!');
-      setFormData({
-        ...formData,
+      setPasswordSuccess(
+        'Password changed successfully! Please log in with your new password.'
+      );
+
+      // Clear the password form
+      setPasswordData({
         currentPassword: '',
         newPassword: '',
         confirmNewPassword: '',
       });
+
+      setPasswordStrength({ score: 0, message: '', color: '#dc3545' });
+
+      // Optional: Auto-logout user after password change for security
+      setTimeout(() => {
+        logout();
+        navigate('/login', {
+          state: {
+            message:
+              'Password changed successfully. Please log in with your new password.',
+          },
+        });
+      }, 3000);
     } catch (error) {
-      setError(error.response?.data?.message || 'Failed to change password');
+      setPasswordError(
+        error.response?.data?.message || 'Failed to change password'
+      );
     } finally {
-      setLoading(false);
+      setPasswordLoading(false);
     }
   };
 
   const handleDeleteAccount = async () => {
-    if (
-      window.confirm(
-        'Are you sure you want to delete your account? This action cannot be undone.'
-      )
-    ) {
-      try {
-        await axios.delete('/api/auth/account');
-        logout();
-      } catch (error) {
-        setError('Failed to delete account');
+    // Enhanced confirmation dialog
+    const confirmMessage = user.isHost
+      ? 'WARNING: You are about to delete your host account. This will:\n\n• Delete all your bookings as a guest\n• Handle your listed properties (properties with active bookings cannot be deleted)\n• Remove all your reviews\n• Permanently delete your account data\n\nThis action CANNOT be undone!\n\nType "DELETE MY ACCOUNT" to confirm:'
+      : 'WARNING: You are about to permanently delete your account. This will:\n\n• Delete all your bookings\n• Remove all your reviews\n• Permanently delete your account data\n\nThis action CANNOT be undone!\n\nType "DELETE MY ACCOUNT" to confirm:';
+
+    const userConfirmation = prompt(confirmMessage);
+
+    if (userConfirmation !== 'DELETE MY ACCOUNT') {
+      return;
+    }
+
+    const finalConfirm = window.confirm(
+      'This is your final confirmation. Are you absolutely sure you want to delete your account?'
+    );
+
+    if (!finalConfirm) {
+      return;
+    }
+
+    setDeleteLoading(true);
+    setError('');
+
+    try {
+      const response = await axios.delete('/api/auth/account');
+
+      alert(
+        `Account deleted successfully. ${
+          response.data.deletedData
+            ? `Deleted ${response.data.deletedData.guestBookings} bookings and handled ${response.data.deletedData.propertiesHandled} properties.`
+            : ''
+        }`
+      );
+
+      logout();
+      navigate('/');
+    } catch (error) {
+      setDeleteLoading(false);
+      if (error.response?.status === 400) {
+        setError(error.response.data.message);
+        setActiveTab('account');
+      } else {
+        setError(
+          error.response?.data?.message ||
+            'Failed to delete account. Please try again.'
+        );
       }
     }
   };
@@ -160,8 +306,26 @@ const ProfileManagement = () => {
         </div>
       </div>
 
-      {error && <div className='error-message'>{error}</div>}
-      {success && <div className='success-message'>{success}</div>}
+      {/* Profile Tab Errors */}
+      {activeTab === 'profile' && error && (
+        <div className='error-message'>{error}</div>
+      )}
+      {activeTab === 'profile' && success && (
+        <div className='success-message'>{success}</div>
+      )}
+
+      {/* Security Tab Errors */}
+      {activeTab === 'security' && passwordError && (
+        <div className='error-message'>{passwordError}</div>
+      )}
+      {activeTab === 'security' && passwordSuccess && (
+        <div className='success-message'>{passwordSuccess}</div>
+      )}
+
+      {/* Account Tab Errors */}
+      {activeTab === 'account' && error && (
+        <div className='error-message'>{error}</div>
+      )}
 
       {activeTab === 'profile' && (
         <div className='profile-section'>
@@ -186,7 +350,7 @@ const ProfileManagement = () => {
                   id='firstName'
                   name='firstName'
                   value={formData.firstName}
-                  onChange={handleChange}
+                  onChange={handleProfileChange}
                   disabled={!isEditing}
                   required
                 />
@@ -199,7 +363,7 @@ const ProfileManagement = () => {
                   id='lastName'
                   name='lastName'
                   value={formData.lastName}
-                  onChange={handleChange}
+                  onChange={handleProfileChange}
                   disabled={!isEditing}
                   required
                 />
@@ -213,7 +377,7 @@ const ProfileManagement = () => {
                 id='email'
                 name='email'
                 value={formData.email}
-                onChange={handleChange}
+                onChange={handleProfileChange}
                 disabled={!isEditing}
                 required
               />
@@ -229,7 +393,7 @@ const ProfileManagement = () => {
                 id='phone'
                 name='phone'
                 value={formData.phone}
-                onChange={handleChange}
+                onChange={handleProfileChange}
                 disabled={!isEditing}
                 placeholder='Optional'
               />
@@ -241,7 +405,7 @@ const ProfileManagement = () => {
                 id='bio'
                 name='bio'
                 value={formData.bio}
-                onChange={handleChange}
+                onChange={handleProfileChange}
                 disabled={!isEditing}
                 rows='4'
                 placeholder='Tell us about yourself...'
@@ -277,17 +441,23 @@ const ProfileManagement = () => {
       {activeTab === 'security' && (
         <div className='profile-section'>
           <h2>Change Password</h2>
+          <p className='section-description'>
+            Choose a strong password to keep your account secure. Your password
+            should be at least 8 characters long and include uppercase letters,
+            lowercase letters, numbers, and special characters.
+          </p>
 
-          <form onSubmit={handlePasswordChange}>
+          <form onSubmit={handlePasswordSubmit} className='password-form'>
             <div className='form-group'>
               <label htmlFor='currentPassword'>Current Password</label>
               <input
                 type='password'
                 id='currentPassword'
                 name='currentPassword'
-                value={formData.currentPassword}
-                onChange={handleChange}
+                value={passwordData.currentPassword}
+                onChange={handlePasswordChange}
                 required
+                placeholder='Enter your current password'
               />
             </div>
 
@@ -297,10 +467,70 @@ const ProfileManagement = () => {
                 type='password'
                 id='newPassword'
                 name='newPassword'
-                value={formData.newPassword}
-                onChange={handleChange}
+                value={passwordData.newPassword}
+                onChange={handlePasswordChange}
                 required
+                placeholder='Enter your new password'
               />
+              {passwordData.newPassword && (
+                <div className='password-strength'>
+                  <div className='strength-bar'>
+                    <div
+                      className='strength-fill'
+                      style={{
+                        width: `${(passwordStrength.score / 5) * 100}%`,
+                        backgroundColor: passwordStrength.color,
+                      }}
+                    ></div>
+                  </div>
+                  <span
+                    className='strength-text'
+                    style={{ color: passwordStrength.color }}
+                  >
+                    {passwordStrength.message}
+                  </span>
+                </div>
+              )}
+              <div className='password-requirements'>
+                <small>Password must contain:</small>
+                <ul>
+                  <li
+                    className={
+                      passwordData.newPassword.length >= 8 ? 'valid' : ''
+                    }
+                  >
+                    At least 8 characters
+                  </li>
+                  <li
+                    className={
+                      /[A-Z]/.test(passwordData.newPassword) ? 'valid' : ''
+                    }
+                  >
+                    One uppercase letter
+                  </li>
+                  <li
+                    className={
+                      /[a-z]/.test(passwordData.newPassword) ? 'valid' : ''
+                    }
+                  >
+                    One lowercase letter
+                  </li>
+                  <li
+                    className={
+                      /\d/.test(passwordData.newPassword) ? 'valid' : ''
+                    }
+                  >
+                    One number
+                  </li>
+                  <li
+                    className={
+                      /[@$!%*?&]/.test(passwordData.newPassword) ? 'valid' : ''
+                    }
+                  >
+                    One special character (@$!%*?&)
+                  </li>
+                </ul>
+              </div>
             </div>
 
             <div className='form-group'>
@@ -309,14 +539,31 @@ const ProfileManagement = () => {
                 type='password'
                 id='confirmNewPassword'
                 name='confirmNewPassword'
-                value={formData.confirmNewPassword}
-                onChange={handleChange}
+                value={passwordData.confirmNewPassword}
+                onChange={handlePasswordChange}
                 required
+                placeholder='Confirm your new password'
               />
+              {passwordData.confirmNewPassword &&
+                passwordData.newPassword !==
+                  passwordData.confirmNewPassword && (
+                  <span className='password-mismatch'>
+                    Passwords do not match
+                  </span>
+                )}
+              {passwordData.confirmNewPassword &&
+                passwordData.newPassword === passwordData.confirmNewPassword &&
+                passwordData.newPassword && (
+                  <span className='password-match'>Passwords match ✓</span>
+                )}
             </div>
 
-            <button type='submit' disabled={loading} className='auth-button'>
-              {loading ? 'Changing Password...' : 'Change Password'}
+            <button
+              type='submit'
+              disabled={passwordLoading || passwordStrength.score < 4}
+              className='change-password-button'
+            >
+              {passwordLoading ? 'Changing Password...' : 'Change Password'}
             </button>
           </form>
         </div>
@@ -358,16 +605,42 @@ const ProfileManagement = () => {
 
           <div className='danger-zone'>
             <h3>Danger Zone</h3>
-            <p>
-              Once you delete your account, there is no going back. Please be
-              certain.
-            </p>
-            <button
-              className='delete-account-button'
-              onClick={handleDeleteAccount}
-            >
-              Delete Account
-            </button>
+            <div className='danger-zone-content'>
+              <div className='warning-info'>
+                <p>
+                  <strong>Account Deletion Warning:</strong>
+                </p>
+                <ul>
+                  <li>
+                    This action will permanently delete your account and all
+                    associated data
+                  </li>
+                  <li>All your bookings will be deleted</li>
+                  {user.isHost && (
+                    <>
+                      <li>
+                        Your listed properties will be removed (properties with
+                        active bookings cannot be deleted)
+                      </li>
+                      <li>
+                        If you have active bookings for your properties,
+                        deletion will be prevented
+                      </li>
+                    </>
+                  )}
+                  <li>All reviews you've written will be removed</li>
+                  <li>This action cannot be undone</li>
+                </ul>
+              </div>
+
+              <button
+                className='delete-account-button'
+                onClick={handleDeleteAccount}
+                disabled={deleteLoading}
+              >
+                {deleteLoading ? 'Deleting Account...' : 'Delete Account'}
+              </button>
+            </div>
           </div>
         </div>
       )}

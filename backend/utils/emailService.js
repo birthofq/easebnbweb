@@ -193,6 +193,33 @@ const emailTemplates = {
     text: `Hi ${name}! Your password has been successfully reset.`,
   }),
 
+  // Password change success confirmation
+  passwordChangeSuccess: (name) => ({
+    subject: '✅ Password Changed Successful',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <h1 style="color: #28a745; margin-bottom: 10px;">✅ Password Updated</h1>
+        </div>
+        
+        <div style="background-color: #d4edda; border: 1px solid #c3e6cb; padding: 30px; border-radius: 10px; margin-bottom: 30px;">
+          <h2 style="color: #155724; margin-bottom: 20px;">Hi ${name},</h2>
+          <p style="color: #155724; line-height: 1.6; margin-bottom: 20px;">
+            Your password has been successfully updated. You can now log in with your new password.
+          </p>
+        </div>
+        
+        <div style="background-color: #fff3cd; border: 1px solid #ffeaa7; padding: 20px; border-radius: 8px;">
+          <p style="color: #856404; font-size: 14px; margin: 0;">
+            🔒 <strong>Security Note:</strong> If you didn't make this change, 
+            please contact our support team immediately.
+          </p>
+        </div>
+      </div>
+    `,
+    text: `Hi ${name}! Your password has been successfully updated.`,
+  }),
+
   // Booking confirmation template
   bookingConfirmation: (name, bookingDetails) => ({
     subject: '🏠 Your Booking is Confirmed!',
@@ -254,9 +281,12 @@ const sendTemplatedEmail = async (to, templateName, data) => {
     case 'resetPassword':
       template = emailTemplates[templateName](data.name, data.url);
       break;
+    case 'passwordChangeSuccess':
+      template = emailTemplates[templateName](data.name, data.bookingDetails);
+      break;
     case 'bookingConfirmation':
     case 'hostBookingNotification':
-      template = emailTemplates[templateName](data.name, data.bookingDetails);
+      template = emailTemplates[templateName](data.name, data.userDetails);
       break;
     default:
       template = emailTemplates[templateName](data.name);
