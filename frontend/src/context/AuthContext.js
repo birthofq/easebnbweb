@@ -224,7 +224,9 @@ export const AuthProvider = ({ children }) => {
   };
 
   const isHost = () => {
-    return user?.isHost === true || user?.role === 'host';
+    return (
+      user?.isHost === true || user?.role === 'host' || user.role === 'admin'
+    );
   };
 
   const isGuest = () => {
@@ -265,7 +267,7 @@ export const AuthProvider = ({ children }) => {
 
     switch (action) {
       case 'edit_listing':
-        return canEditListing(resource);
+        return resource ? canEditListing(resource) : isHost();
       case 'delete_listing':
         return canDeleteListing(resource);
       case 'view_revenue':
@@ -280,6 +282,8 @@ export const AuthProvider = ({ children }) => {
         return isHost();
       case 'update_bank_details':
         return isHost();
+      case 'admin_access':
+        return isAdmin();
       default:
         return false;
     }

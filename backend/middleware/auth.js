@@ -140,10 +140,42 @@ const hasRole = (roles) => {
   };
 };
 
+const requireHost = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({
+        message: 'Authentication required',
+      });
+    }
+
+    // Check if user has host status
+    if (
+      !req.user.isHost &&
+      req.user.role !== 'host' &&
+      req.user.role !== 'admin'
+    ) {
+      return res.status(403).json({
+        message: 'Access denied. Only verified hosts can create properties.',
+        error: 'HOST_PRIVILEGES_REQUIRED',
+        redirectTo: '/become-host',
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error('Host validation error:', error);
+    res.status(500).json({
+      message: 'Server error during host validation',
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   auth,
   isPropertyHost,
   preventSelfBooking,
   filterSensitiveData,
   hasRole,
+  requireHost,
 };

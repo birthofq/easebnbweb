@@ -1,8 +1,28 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useProperty } from '../context/PropertyContext';
+import { useAuth } from '../context/AuthContext';
 
 const AddProperty = () => {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  // Host validation on component mount
+  useEffect(() => {
+    if (user) {
+      const isHost =
+        user.isHost === true || user.role === 'host' || user.role === 'admin';
+      if (!isHost) {
+        navigate('/become-host', {
+          state: {
+            message: 'You need to become a host to create properties.',
+            from: '/add-property',
+          },
+        });
+      }
+    }
+  }, [user, navigate]);
+
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -33,7 +53,6 @@ const AddProperty = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { createProperty } = useProperty();
-  const navigate = useNavigate();
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -131,16 +150,60 @@ const AddProperty = () => {
       },
     };
 
-    const result = await createProperty(propertyData);
+    try {
+      // Validate required fields
+      if (!formData.title || !formData.description || !formData.price) {
+        throw new Error('Please fill in all required fields');
+      }
 
-    if (result.success) {
-      navigate('/dashboard');
-    } else {
-      setError(result.error);
+      // Call createProperty which now includes host validation
+      const result = await createProperty(propertyData);
+
+      if (result.success) {
+        // Success - redirect to property list or property details
+        navigate('/my-properties', {
+          state: { message: 'Property created successfully!' },
+        });
+      }
+    } catch (error) {
+      console.error('Error creating property:', error);
+
+      // Handle host privileges error specifically
+      if (error.redirectTo) {
+        navigate(error.redirectTo, {
+          state: {
+            message: error.message,
+            from: '/add-property',
+          },
+        });
+      } else {
+        setError(error.message || 'Failed to create property');
+      }
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   };
+
+  const isHost =
+    user &&
+    (user.isHost === true || user.role === 'host' || user.role === 'admin');
+
+  if (!isHost) {
+    return (
+      <div className='host-required-page'>
+        <div className='host-required-content'>
+          <h2>Host Access Required</h2>
+          <p>You need to be a verified host to create properties.</p>
+          <button
+            onClick={() => navigate('/become-host')}
+            className='become-host-btn'
+          >
+            Become a Host
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className='add-property'>

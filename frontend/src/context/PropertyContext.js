@@ -143,17 +143,52 @@ export const PropertyProvider = ({ children }) => {
 
   const createProperty = async (propertyData) => {
     try {
+      setLoading(true);
+      setError(null);
+
+      // Get current user from auth context
+      const currentUser = JSON.parse(localStorage.getItem('user'));
+
+      // Client-side validation: Check if user is a host
+      if (!currentUser) {
+        throw new Error('Authentication required');
+      }
+
+      const isHost =
+        currentUser.isHost === true ||
+        currentUser.role === 'host' ||
+        currentUser.role === 'admin';
+
+      if (!isHost) {
+        const error = new Error('Only verified hosts can create properties.');
+        error.redirectTo = '/become-host';
+        throw error;
+      }
+
       const response = await axios.post(
         '/api/properties',
         propertyData,
         getAuthConfig()
       );
 
+      if (!response.ok) {
+        // Handle specific host privileges error
+        if (data.error === 'HOST_PRIVILEGES_REQUIRED') {
+          const error = new Error(data.message);
+          error.redirectTo = data.redirectTo || '/become-host';
+          throw error;
+        }
+        throw new Error(data.message || 'Failed to create property');
+      }
+
       // Update local properties state if needed
       setProperties((prev) => [...prev, response.data]);
 
       return { success: true, property: response.data };
     } catch (error) {
+      console.error('Error creating property:', error);
+      setError(error.message);
+
       return {
         success: false,
         error: error.response?.data?.message || 'Failed to create property',

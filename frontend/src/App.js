@@ -1,5 +1,3 @@
-// frontend/src/App.js - Updated with proper action props restored
-import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { PropertyProvider } from './context/PropertyContext';
@@ -27,6 +25,7 @@ import AdminDashboard from './components/AdminDashboard'; // Using existing comp
 import AdminHostReview from './components/AdminHostReview';
 import PropertyBookings from './pages/PropertyBookings';
 import ManageUsers from './pages/ManageUsers';
+import HostRoute from './components/HostRoute';
 
 function App() {
   return (
@@ -98,11 +97,15 @@ function App() {
                     </VerifiedRoute>
                   }
                 />
+
+                {/* HOST-ONLY ROUTES - Updated with HostRoute protection */}
                 <Route
                   path='/my-properties'
                   element={
                     <VerifiedRoute action='view_host_dashboard'>
-                      <MyProperties />
+                      <HostRoute>
+                        <MyProperties />
+                      </HostRoute>
                     </VerifiedRoute>
                   }
                 />
@@ -110,7 +113,9 @@ function App() {
                   path='/add-property'
                   element={
                     <VerifiedRoute action='create_listing'>
-                      <AddProperty />
+                      <HostRoute>
+                        <AddProperty />
+                      </HostRoute>
                     </VerifiedRoute>
                   }
                 />
@@ -118,7 +123,9 @@ function App() {
                   path='/property/:id/edit'
                   element={
                     <VerifiedRoute action='view_host_dashboard'>
-                      <EditProperty />
+                      <HostRoute>
+                        <EditProperty />
+                      </HostRoute>
                     </VerifiedRoute>
                   }
                 />
@@ -126,7 +133,9 @@ function App() {
                   path='/property/:id/bookings'
                   element={
                     <VerifiedRoute action='view_host_dashboard'>
-                      <PropertyBookings />
+                      <HostRoute>
+                        <PropertyBookings />
+                      </HostRoute>
                     </VerifiedRoute>
                   }
                 />

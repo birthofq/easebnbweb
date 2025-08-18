@@ -4,13 +4,11 @@ const mongoose = require('mongoose'); // Add this import
 const {
   auth,
   isPropertyHost,
+  requireHost,
   filterSensitiveData,
 } = require('../middleware/auth');
 const { verifyEmail } = require('../middleware/verifyEmail');
 const router = express.Router();
-
-// IMPORTANT: SPECIFIC ROUTES MUST COME BEFORE PARAMETERIZED ROUTES
-// Move all specific routes (test, search, suggestions, etc.) BEFORE /:id
 
 // Test endpoint to verify server connectivity - FIRST
 router.get('/test', async (req, res) => {
@@ -696,24 +694,31 @@ router.get('/:id', async (req, res) => {
 });
 
 // Create property (host only)
-router.post('/', auth, verifyEmail('create_listing'), async (req, res) => {
-  try {
-    const property = new Property({
-      ...req.body,
-      host: req.user._id,
-    });
-    await property.save();
-    await property.populate('host', 'firstName lastName avatar');
-    res.status(201).json(property);
-  } catch (error) {
-    res.status(500).json({ message: 'Server error', error: error.message });
+router.post(
+  '/',
+  auth,
+  requireHost,
+  verifyEmail('create_listing'),
+  async (req, res) => {
+    try {
+      const property = new Property({
+        ...req.body,
+        host: req.user._id,
+      });
+      await property.save();
+      await property.populate('host', 'firstName lastName avatar');
+      res.status(201).json(property);
+    } catch (error) {
+      res.status(500).json({ message: 'Server error', error: error.message });
+    }
   }
-});
+);
 
 // Update property information (enhanced)
 router.put(
   '/:id',
   auth,
+  requireHost,
   verifyEmail('create_listing'),
   isPropertyHost,
   async (req, res) => {
@@ -771,6 +776,7 @@ router.put(
 router.put(
   '/:id/images',
   auth,
+  requireHost,
   verifyEmail('create_listing'),
   isPropertyHost,
   async (req, res) => {
@@ -815,6 +821,7 @@ router.put(
 router.put(
   '/:id/archive',
   auth,
+  requireHost,
   verifyEmail('create_listing'),
   isPropertyHost,
   async (req, res) => {
@@ -841,6 +848,7 @@ router.put(
 router.put(
   '/:id/restore',
   auth,
+  requireHost,
   verifyEmail('create_listing'),
   isPropertyHost,
   async (req, res) => {
@@ -872,6 +880,7 @@ router.put(
 router.delete(
   '/:id',
   auth,
+  requireHost,
   verifyEmail('create_listing'),
   isPropertyHost,
   async (req, res) => {
