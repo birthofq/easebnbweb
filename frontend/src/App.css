@@ -1526,15 +1526,6 @@ body {
   transition: all 0.3s;
 }
 
-.btn-primary {
-  background: #007bff;
-  color: white;
-}
-
-.btn-primary:hover {
-  background: #0056b3;
-}
-
 .btn-secondary {
   background: #6c757d;
   color: white;
@@ -2627,6 +2618,25 @@ bar {
   min-height: calc(100vh - 70px);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   box-sizing: border-box;
+}
+
+.application .loading-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  text-align: center;
+}
+
+.application .loading-spinner {
+  width: 48px;
+  height: 48px;
+  /* border: 4px solid #f0f2f5; */
+  border: 4px solid #ff5a5f;
+  border-radius: 50%;
+  animation: editPropertySpin 1s linear infinite;
+  margin-bottom: 20px;
 }
 
 /* Header Section - Properly Contained */
@@ -9194,4 +9204,14 @@ bar {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+}
+.status-progress-bar {
+  margin: 10px 0;
+  background: #ff5a5f;
+  border-radius: 15px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  width: 100%;
+  box-sizing: border-box;
+  height: 10px;
 }

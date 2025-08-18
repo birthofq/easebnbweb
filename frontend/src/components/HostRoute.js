@@ -8,8 +8,13 @@ const HostRoute = ({ children }) => {
   // Show loading spinner while authentication is being checked
   if (loading) {
     return (
-      <div className='loading-container'>
-        <div className='loading-spinner'>Loading...</div>
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading ...</p>
+        </div>
       </div>
     );
   }

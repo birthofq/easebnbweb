@@ -33,6 +33,7 @@ const BecomeHost = () => {
   const [uploadingDocuments, setUploadingDocuments] = useState(false);
   const [error, setError] = useState('');
   const [applicationStatus, setApplicationStatus] = useState(null);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const [hostData, setHostData] = useState({
     phoneNumber: '',
@@ -83,6 +84,8 @@ const BecomeHost = () => {
 
   const fetchApplicationStatus = async () => {
     try {
+      setInitialLoading(true); // Start loading
+
       const response = await fetch('/api/users/host-application-status', {
         headers: {
           Authorization: `Bearer ${localStorage.getItem('token')}`,
@@ -98,14 +101,220 @@ const BecomeHost = () => {
           data.hostApplicationStatus === 'pending' ||
           data.hostApplicationStatus === 'under_review'
         ) {
-          // Optionally redirect to status page or show different UI
           console.log('Application already submitted:', data);
         }
       }
     } catch (error) {
       console.error('Error fetching application status:', error);
+      setError('Failed to load application status');
+    } finally {
+      setInitialLoading(false); // End loading regardless of success/failure
     }
   };
+
+  // Show loading spinner while fetching initial data
+  if (initialLoading) {
+    return (
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading your application status...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show different UI if application is already submitted
+  if (
+    applicationStatus &&
+    (applicationStatus.hostApplicationStatus === 'pending' ||
+      applicationStatus.hostApplicationStatus === 'under_review')
+  ) {
+    return (
+      <div className='become-host'>
+        <div className='application-status-container'>
+          <div className='status-header'>
+            <h1>Host Application Status</h1>
+            <div className='status-badge pending'>
+              {applicationStatus.hostApplicationStatus === 'pending'
+                ? 'Pending Review'
+                : 'Under Review'}
+            </div>
+          </div>
+
+          <div className='status-card'>
+            <div className='status-icon'>
+              <svg
+                width='64'
+                height='64'
+                viewBox='0 0 24 24'
+                fill='none'
+                xmlns='http://www.w3.org/2000/svg'
+              >
+                <circle
+                  cx='12'
+                  cy='12'
+                  r='10'
+                  stroke='#f59e0b'
+                  strokeWidth='2'
+                />
+                <path
+                  d='M12 6v6l4 2'
+                  stroke='#f59e0b'
+                  strokeWidth='2'
+                  strokeLinecap='round'
+                  strokeLinejoin='round'
+                />
+              </svg>
+            </div>
+
+            <h2>Application Under Review</h2>
+            <p>
+              Your host application was submitted on{' '}
+              {new Date(applicationStatus.applicationDate).toLocaleDateString()}
+            </p>
+            <p>
+              We'll review your application and get back to you within 2-3
+              business days.
+            </p>
+
+            {applicationStatus.applicationProgress && (
+              <div className='progress-section'>
+                <h3>Application Progress</h3>
+                <div className='status-progress-bar'>
+                  <div
+                    className='progress-fill'
+                    style={{
+                      width: `${applicationStatus.applicationProgress}%`,
+                    }}
+                  ></div>
+                </div>
+                <p>{applicationStatus.applicationProgress}% Complete</p>
+              </div>
+            )}
+
+            {applicationStatus.documents &&
+              applicationStatus.documents.length > 0 && (
+                <div className='documents-section'>
+                  <h3>Uploaded Documents</h3>
+                  <ul className='uploaded-docs'>
+                    {applicationStatus.documents.map((doc) => (
+                      <li key={doc.id} className='doc-status'>
+                        <span className='document-name'>
+                          {doc.documentName}
+                        </span>
+                        <span className={`status ${doc.verificationStatus}`}>
+                          {doc.verificationStatus}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            <div className='form-navigation'>
+              <button
+                onClick={() => navigate('/dashboard')}
+                className='btn btn-secondary'
+              >
+                Return to Dashboard
+              </button>
+              <button
+                onClick={fetchApplicationStatus}
+                className='btn btn-primary'
+                disabled={loading}
+              >
+                {loading ? 'Refreshing...' : 'Refresh Status'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Show rejection message if application was rejected
+  if (
+    applicationStatus &&
+    applicationStatus.hostApplicationStatus === 'rejected'
+  ) {
+    return (
+      <div className='become-host'>
+        <div className='application-status-container'>
+          <div className='status-header'>
+            <h1>Host Application Status</h1>
+            <div className='status-badge rejected'>Rejected</div>
+          </div>
+
+          <div className='status-card'>
+            <div className='status-icon'>
+              <svg
+                width='64'
+                height='64'
+                viewBox='0 0 24 24'
+                fill='none'
+                xmlns='http://www.w3.org/2000/svg'
+              >
+                <circle
+                  cx='12'
+                  cy='12'
+                  r='10'
+                  stroke='#ef4444'
+                  strokeWidth='2'
+                />
+                <path
+                  d='M15 9l-6 6M9 9l6 6'
+                  stroke='#ef4444'
+                  strokeWidth='2'
+                  strokeLinecap='round'
+                  strokeLinejoin='round'
+                />
+              </svg>
+            </div>
+
+            <h2>Application Not Approved</h2>
+            <p>
+              Unfortunately, your host application was not approved at this
+              time.
+            </p>
+
+            {applicationStatus.rejectionReason && (
+              <div className='rejection-reason'>
+                <h3>Reason:</h3>
+                <p>{applicationStatus.rejectionReason}</p>
+              </div>
+            )}
+
+            <div className='status-actions'>
+              <button
+                onClick={() => {
+                  setApplicationStatus(null);
+                  setCurrentStep(1);
+                }}
+                className='btn btn-primary'
+              >
+                Apply Again
+              </button>
+              <button
+                onClick={() => navigate('/dashboard')}
+                className='btn btn-secondary'
+              >
+                Return to Dashboard
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // If user is already a host, redirect
+  if (user && user.isHost) {
+    navigate('/my-properties');
+    return null;
+  }
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -888,48 +1097,48 @@ const BecomeHost = () => {
   };
 
   // Show different UI if application is already submitted
-  if (
-    applicationStatus &&
-    applicationStatus.hostApplicationStatus === 'pending'
-  ) {
-    return (
-      <div className='become-host'>
-        <div className='application-status-container'>
-          <h1>Host Application Status</h1>
-          <div className='status-card'>
-            <h2>Application Under Review</h2>
-            <p>
-              Your host application was submitted on{' '}
-              {new Date(applicationStatus.applicationDate).toLocaleDateString()}
-            </p>
-            <p>
-              We'll review your application and get back to you within 2-3
-              business days.
-            </p>
+  // if (
+  //   applicationStatus &&
+  //   applicationStatus.hostApplicationStatus === 'pending'
+  // ) {
+  //   return (
+  //     <div className='become-host'>
+  //       <div className='application-status-container'>
+  //         <h1>Host Application Status</h1>
+  //         <div className='status-card'>
+  //           <h2>Application Under Review</h2>
+  //           <p>
+  //             Your host application was submitted on{' '}
+  //             {new Date(applicationStatus.applicationDate).toLocaleDateString()}
+  //           </p>
+  //           <p>
+  //             We'll review your application and get back to you within 2-3
+  //             business days.
+  //           </p>
 
-            <div className='progress-summary'>
-              <h3>
-                Application Progress: {applicationStatus.applicationProgress}%
-              </h3>
-              <div className='uploaded-docs'>
-                <h4>
-                  Documents Uploaded: {applicationStatus.documentsUploaded}
-                </h4>
-                {applicationStatus.documents.map((doc, index) => (
-                  <div key={index} className='doc-status'>
-                    <span>{doc.documentName}</span>
-                    <span className={`status ${doc.verificationStatus}`}>
-                      {doc.verificationStatus}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  //           <div className='progress-summary'>
+  //             <h3>
+  //               Application Progress: {applicationStatus.applicationProgress}%
+  //             </h3>
+  //             <div className='uploaded-docs'>
+  //               <h4>
+  //                 Documents Uploaded: {applicationStatus.documentsUploaded}
+  //               </h4>
+  //               {applicationStatus.documents.map((doc, index) => (
+  //                 <div key={index} className='doc-status'>
+  //                   <span>{doc.documentName}</span>
+  //                   <span className={`status ${doc.verificationStatus}`}>
+  //                     {doc.verificationStatus}
+  //                   </span>
+  //                 </div>
+  //               ))}
+  //             </div>
+  //           </div>
+  //         </div>
+  //       </div>
+  //     </div>
+  //   );
+  // }
 
   return (
     <div className='become-host'>

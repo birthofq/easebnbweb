@@ -185,7 +185,16 @@ const BookingHistory = () => {
   }, [clearError]);
 
   if (loading) {
-    return <div className='loading'>Loading your bookings...</div>;
+    return (
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading your bookings ...</p>
+        </div>
+      </div>
+    );
   }
 
   if (error) {

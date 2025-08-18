@@ -22,7 +22,14 @@ const Home = () => {
         <h2>Available Properties</h2>
 
         {loading ? (
-          <div className='loading'>Loading properties...</div>
+          <div className='application'>
+            <div className='loading-container'>
+              <div className='loading-spinner'>
+                <div className='spinner'></div>
+              </div>
+              <p>Loading properties ...</p>
+            </div>
+          </div>
         ) : (
           <div className='properties-grid'>
             {properties.length > 0 ? (

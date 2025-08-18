@@ -216,9 +216,13 @@ const HostDashboard = () => {
 
   if (loading) {
     return (
-      <div className='loading-container'>
-        <div className='loading-spinner'></div>
-        <p>Loading your host dashboard...</p>
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading your host dashboard...</p>
+        </div>
       </div>
     );
   }

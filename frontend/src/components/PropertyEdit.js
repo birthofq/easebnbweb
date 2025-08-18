@@ -219,8 +219,13 @@ const PropertyEdit = () => {
 
   if (initialLoading) {
     return (
-      <div className='loading-container'>
-        <p>Loading property data...</p>
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading property data ...</p>
+        </div>
       </div>
     );
   }
