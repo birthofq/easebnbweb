@@ -362,7 +362,10 @@ const ProfileManagement = () => {
               Once you delete your account, there is no going back. Please be
               certain.
             </p>
-            <button className='delete-button' onClick={handleDeleteAccount}>
+            <button
+              className='delete-account-button'
+              onClick={handleDeleteAccount}
+            >
               Delete Account
             </button>
           </div>

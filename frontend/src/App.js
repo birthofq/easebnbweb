@@ -26,6 +26,7 @@ import AdminHostReview from './components/AdminHostReview';
 import PropertyBookings from './pages/PropertyBookings';
 import ManageUsers from './pages/ManageUsers';
 import HostRoute from './components/HostRoute';
+import EditProfile from './pages/EditProfile';
 
 function App() {
   return (
@@ -78,6 +79,14 @@ function App() {
                   element={
                     <VerifiedRoute>
                       <Profile />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/profile/edit'
+                  element={
+                    <VerifiedRoute requireVerification={false}>
+                      <EditProfile />
                     </VerifiedRoute>
                   }
                 />
