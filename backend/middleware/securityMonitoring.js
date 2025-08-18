@@ -1,7 +1,13 @@
-// backend/middleware/securityMonitoring.js - Fixed Version
 const winston = require('winston');
 const rateLimit = require('express-rate-limit');
-const { createHash } = require('crypto');
+const path = require('path');
+const fs = require('fs');
+
+// Create logs directory if it doesn't exist
+const logsDir = path.join(__dirname, '../logs');
+if (!fs.existsSync(logsDir)) {
+  fs.mkdirSync(logsDir, { recursive: true });
+}
 
 // Security event logger
 const securityLogger = winston.createLogger({
@@ -16,13 +22,13 @@ const securityLogger = winston.createLogger({
   },
   transports: [
     new winston.transports.File({
-      filename: 'logs/security.log',
+      filename: path.join(logsDir, 'security.log'),
       maxsize: 10485760, // 10MB
       maxFiles: 10,
       tailable: true,
     }),
     new winston.transports.File({
-      filename: 'logs/security-alerts.log',
+      filename: path.join(logsDir, 'security-alerts.log'),
       level: 'warn',
       maxsize: 5242880, // 5MB
       maxFiles: 5,
@@ -54,370 +60,210 @@ const SECURITY_EVENTS = {
 const suspiciousIPs = new Map();
 const ipAttempts = new Map();
 
-// Define suspicious patterns with proper escaping
+// Define REALISTIC suspicious patterns (not overly aggressive)
 const suspiciousPatterns = [
-  // SQL injection patterns
+  // SQL injection patterns - MORE SPECIFIC
   {
     name: 'SQL_INJECTION',
-    pattern: new RegExp("('|\\\\')|(;|%3B)|(--|/\\*)|(\\||%7C)", 'i'),
+    pattern: /('.*'.*OR.*'.*'|UNION.*SELECT|DROP.*TABLE|INSERT.*INTO.*VALUES)/i,
     severity: 'high',
   },
-  // XSS patterns
+  // XSS patterns - MORE SPECIFIC
   {
     name: 'XSS_ATTEMPT',
-    pattern: new RegExp(
-      '(<script|javascript:|onload=|onerror=|onclick=|onmouseover=)',
-      'i'
-    ),
+    pattern:
+      /<script[^>]*>.*<\/script>|javascript:.*\(|onload\s*=|onerror\s*=/i,
     severity: 'high',
   },
-  // Path traversal
+  // Path traversal - MORE SPECIFIC
   {
     name: 'PATH_TRAVERSAL',
-    pattern: new RegExp('(\\.\\./|\\.\\.|%2e%2e%2f|%2e%2e%5c)', 'i'),
+    pattern: /\.\.\/.*\.\.\/|\.\.\\.*\.\.\\|\/etc\/passwd|\/etc\/shadow/i,
     severity: 'medium',
   },
-  // Command injection
+  // Command injection - MUCH MORE SPECIFIC (avoid false positives)
   {
     name: 'COMMAND_INJECTION',
-    pattern: new RegExp('(\\||;|&|`|\\$\\(|\\$\\{)', 'i'),
+    pattern: /;\s*(rm|del|format|shutdown|reboot)\s|`.*`|\$\(.*\).*\s*;/i,
     severity: 'high',
   },
-  // NoSQL injection
+  // NoSQL injection - MORE SPECIFIC
   {
     name: 'NOSQL_INJECTION',
-    pattern: new RegExp('(\\$where|\\$ne|\\$gt|\\$lt|\\$regex|\\$or)', 'i'),
+    pattern: /\$where.*function|\$ne.*null|\{\s*\$gt\s*:\s*""/i,
     severity: 'medium',
-  },
-  // File inclusion
-  {
-    name: 'FILE_INCLUSION',
-    pattern: new RegExp('(/etc/passwd|/etc/shadow|boot\\.ini|win\\.ini)', 'i'),
-    severity: 'high',
-  },
-  // Additional security patterns
-  {
-    name: 'LDAP_INJECTION',
-    pattern: new RegExp('(\\(\\||\\)\\(|\\*\\)|\\(cn=)', 'i'),
-    severity: 'medium',
-  },
-  {
-    name: 'XXE_ATTEMPT',
-    pattern: new RegExp('(<!ENTITY|<!DOCTYPE.*ENTITY|SYSTEM.*file://)', 'i'),
-    severity: 'high',
   },
 ];
 
-// Security monitoring middleware
+// Security monitoring object
 const securityMonitor = {
+  // Main suspicious activity monitor - LESS AGGRESSIVE
+  suspiciousActivityMonitor: (req, res, next) => {
+    const ip = req.ip || req.connection.remoteAddress;
+
+    // Skip monitoring for localhost in development
+    if (
+      process.env.NODE_ENV === 'development' &&
+      (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1')
+    ) {
+      return next();
+    }
+
+    // Check if IP is blocked
+    if (securityMonitor.isIPBlocked(ip)) {
+      return res.status(403).json({
+        error: 'Access denied',
+        message:
+          'Your IP address has been temporarily blocked due to suspicious activity.',
+      });
+    }
+
+    // Only scan the URL path and query parameters, NOT the entire URL with protocols
+    const urlToScan =
+      req.path +
+      (req.query ? '?' + new URLSearchParams(req.query).toString() : '');
+    const bodyToScan =
+      typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+
+    // Check for suspicious patterns
+    let suspiciousDetected = false;
+    let detectedPattern = null;
+
+    for (const pattern of suspiciousPatterns) {
+      if (pattern.pattern.test(urlToScan) || pattern.pattern.test(bodyToScan)) {
+        suspiciousDetected = true;
+        detectedPattern = pattern;
+        break;
+      }
+    }
+
+    if (suspiciousDetected && detectedPattern) {
+      securityMonitor.logSecurityEvent(SECURITY_EVENTS.SUSPICIOUS_ACTIVITY, {
+        ip,
+        userAgent: req.get('User-Agent'),
+        url: req.originalUrl,
+        method: req.method,
+        pattern: detectedPattern.name,
+        severity: detectedPattern.severity,
+        suspicious_content: urlToScan.substring(0, 200), // Limit logged content
+      });
+
+      // Only block on high severity patterns
+      if (detectedPattern.severity === 'high') {
+        console.log(
+          `🚨 ${detectedPattern.severity.toUpperCase()} SEVERITY: ${
+            detectedPattern.name
+          } detected from ${ip}`
+        );
+
+        // Track attempts
+        const attempts = ipAttempts.get(ip) || 0;
+        ipAttempts.set(ip, attempts + 1);
+
+        // Block after 3 high-severity attempts
+        if (attempts >= 2) {
+          securityMonitor.blockIP(
+            ip,
+            `Multiple ${detectedPattern.name} attempts`,
+            300000
+          ); // 5 minutes
+          return res.status(403).json({
+            error: 'Security violation detected',
+            message: 'Access denied due to suspicious activity.',
+          });
+        }
+      }
+    }
+
+    next();
+  },
+
+  // Login attempt monitor
+  loginAttemptMonitor: (req, res, next) => {
+    const ip = req.ip || req.connection.remoteAddress;
+
+    // Skip for development localhost
+    if (
+      process.env.NODE_ENV === 'development' &&
+      (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1')
+    ) {
+      return next();
+    }
+
+    const originalSend = res.json;
+    res.json = function (data) {
+      // Log failed login attempts
+      if (
+        res.statusCode === 401 ||
+        (data && data.error && data.error.includes('Invalid'))
+      ) {
+        securityMonitor.logSecurityEvent(SECURITY_EVENTS.FAILED_LOGIN, {
+          ip,
+          userAgent: req.get('User-Agent'),
+          email: req.body.email,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      // Log successful logins
+      if (res.statusCode === 200 && data && data.token) {
+        securityMonitor.logSecurityEvent(SECURITY_EVENTS.SUCCESSFUL_LOGIN, {
+          ip,
+          userAgent: req.get('User-Agent'),
+          email: req.body.email,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      return originalSend.call(this, data);
+    };
+
+    next();
+  },
+
+  // File upload monitor
+  fileUploadMonitor: (req, res, next) => {
+    if (req.files || req.file) {
+      const ip = req.ip || req.connection.remoteAddress;
+      const files = req.files || [req.file];
+
+      securityMonitor.logSecurityEvent(SECURITY_EVENTS.FILE_UPLOAD, {
+        ip,
+        userAgent: req.get('User-Agent'),
+        fileCount: files.length,
+        files: files.map((f) => ({
+          filename: f.originalname || f.filename,
+          mimetype: f.mimetype,
+          size: f.size,
+        })),
+        userId: req.user?._id,
+      });
+    }
+
+    next();
+  },
+
   // Log security events
-  logSecurityEvent: (eventType, details = {}, req = null) => {
+  logSecurityEvent: (eventType, details = {}) => {
+    const severity = getSeverityLevel(eventType);
+
     const logData = {
-      eventType,
+      event: eventType,
+      severity,
       timestamp: new Date().toISOString(),
-      ip: req?.ip || req?.connection?.remoteAddress,
-      userAgent: req?.get('User-Agent'),
-      userId: req?.user?._id,
-      sessionId: req?.sessionID,
-      url: req?.originalUrl,
-      method: req?.method,
+      environment: process.env.NODE_ENV || 'development',
       ...details,
     };
 
-    // Determine log level based on event severity
-    const level = getSeverityLevel(eventType);
-    securityLogger.log(level, 'Security Event', logData);
+    securityLogger.log(severity, `Security event: ${eventType}`, logData);
 
-    // Update IP tracking
-    if (req?.ip) {
-      updateIPTracking(req.ip, eventType);
-    }
-
-    // Check for suspicious patterns
-    if (level === 'warn' || level === 'error') {
-      checkSuspiciousActivity(logData);
-    }
-  },
-
-  // Monitor failed login attempts
-  loginAttemptMonitor: (req, res, next) => {
-    const originalSend = res.send;
-
-    res.send = function (data) {
-      try {
-        const responseData = typeof data === 'string' ? JSON.parse(data) : data;
-
-        if (
-          res.statusCode === 400 &&
-          responseData.message?.includes('Invalid credentials')
-        ) {
-          securityMonitor.logSecurityEvent(
-            SECURITY_EVENTS.FAILED_LOGIN,
-            {
-              email: req.body?.email,
-              attemptNumber: getIPAttemptCount(req.ip),
-              fingerprint: generateFingerprint(req),
-            },
-            req
-          );
-        } else if (res.statusCode === 200 && responseData.token) {
-          securityMonitor.logSecurityEvent(
-            SECURITY_EVENTS.SUCCESSFUL_LOGIN,
-            {
-              userId: responseData.user?._id,
-              email: responseData.user?.email,
-              role: responseData.user?.role,
-            },
-            req
-          );
-        }
-      } catch (error) {
-        console.error('Login monitor error:', error);
-      }
-
-      originalSend.call(this, data);
-    };
-
-    next();
-  },
-
-  // Monitor suspicious request patterns
-  suspiciousActivityMonitor: (req, res, next) => {
-    try {
-      const requestString = `${req.url} ${JSON.stringify(
-        req.body || {}
-      )} ${JSON.stringify(req.query || {})}`;
-
-      for (const patternObj of suspiciousPatterns) {
-        if (patternObj.pattern.test(requestString)) {
-          securityMonitor.logSecurityEvent(
-            SECURITY_EVENTS.SUSPICIOUS_ACTIVITY,
-            {
-              patternName: patternObj.name,
-              pattern: patternObj.pattern.toString(),
-              severity: patternObj.severity,
-              requestData: {
-                url: req.url,
-                method: req.method,
-                body: sanitizeLogData(req.body),
-                query: req.query,
-              },
-            },
-            req
-          );
-
-          // Block obviously malicious requests to URL
-          if (
-            patternObj.pattern.test(req.url) &&
-            patternObj.severity === 'high'
-          ) {
-            return res.status(403).json({
-              success: false,
-              message: 'Request blocked for security reasons',
-              code: 'SECURITY_VIOLATION',
-            });
-          }
-          break;
-        }
-      }
-    } catch (error) {
-      console.error('Suspicious activity monitor error:', error);
-    }
-
-    next();
-  },
-
-  // Monitor admin actions
-  adminActionMonitor: (action, details = {}) => {
-    return (req, res, next) => {
-      if (req.user && req.user.role === 'admin') {
-        securityMonitor.logSecurityEvent(
-          SECURITY_EVENTS.ADMIN_ACTION,
-          {
-            action,
-            adminId: req.user._id,
-            adminEmail: req.user.email,
-            targetResource: details.targetResource,
-            ...details,
-          },
-          req
-        );
-      }
-      next();
-    };
-  },
-
-  // Monitor file uploads
-  fileUploadMonitor: (req, res, next) => {
-    if (req.files || req.file) {
-      const files = req.files || [req.file];
-
-      files.forEach((file) => {
-        if (file) {
-          securityMonitor.logSecurityEvent(
-            SECURITY_EVENTS.FILE_UPLOAD,
-            {
-              fileName: file.originalname,
-              fileSize: file.size,
-              mimeType: file.mimetype,
-              uploadPath: file.path,
-              userId: req.user?._id,
-            },
-            req
-          );
-        }
-      });
-    }
-    next();
-  },
-
-  // Monitor payment activities
-  paymentMonitor: (activityType, details = {}) => {
-    return (req, res, next) => {
-      securityMonitor.logSecurityEvent(
-        SECURITY_EVENTS.PAYMENT_ACTIVITY,
-        {
-          activityType,
-          userId: req.user?._id,
-          amount: details.amount,
-          currency: details.currency,
-          paymentMethod: details.paymentMethod,
-          ...details,
-        },
-        req
+    // Also log to console in development
+    if (process.env.NODE_ENV === 'development') {
+      console.log(
+        `🔐 Security Event [${severity.toUpperCase()}]: ${eventType}`,
+        details
       );
-      next();
-    };
-  },
-
-  // Rate limiting with security logging
-  createSecureRateLimit: (options = {}) => {
-    return rateLimit({
-      ...options,
-      handler: (req, res) => {
-        securityMonitor.logSecurityEvent(
-          SECURITY_EVENTS.RATE_LIMIT_EXCEEDED,
-          {
-            limit: options.max,
-            windowMs: options.windowMs,
-            endpoint: req.path,
-          },
-          req
-        );
-
-        res.status(429).json({
-          success: false,
-          message: 'Too many requests. Please try again later.',
-          retryAfter: Math.round(options.windowMs / 1000),
-        });
-      },
-    });
-  },
-
-  // Generate security report
-  generateSecurityReport: async (timeframe = '24h') => {
-    const hours = timeframe === '24h' ? 24 : timeframe === '7d' ? 168 : 1;
-    const since = new Date(Date.now() - hours * 60 * 60 * 1000);
-
-    try {
-      const fs = require('fs').promises;
-      const path = require('path');
-      const logPath = path.join(__dirname, '../logs/security.log');
-
-      // Check if log file exists
-      try {
-        await fs.access(logPath);
-      } catch (error) {
-        return {
-          timeframe,
-          totalEvents: 0,
-          eventsByType: {},
-          topIPs: {},
-          suspiciousActivity: [],
-          recommendations: [],
-          error: 'No security log file found',
-        };
-      }
-
-      const logContent = await fs.readFile(logPath, 'utf8');
-      const lines = logContent.split('\n').filter((line) => line.trim());
-
-      const events = [];
-      for (const line of lines) {
-        try {
-          const event = JSON.parse(line);
-          if (new Date(event.timestamp) > since) {
-            events.push(event);
-          }
-        } catch (parseError) {
-          // Skip invalid JSON lines
-          continue;
-        }
-      }
-
-      const report = {
-        timeframe,
-        totalEvents: events.length,
-        eventsByType: {},
-        topIPs: {},
-        suspiciousActivity: [],
-        recommendations: [],
-      };
-
-      // Analyze events
-      events.forEach((event) => {
-        // Count by event type
-        report.eventsByType[event.eventType] =
-          (report.eventsByType[event.eventType] || 0) + 1;
-
-        // Count by IP
-        if (event.ip) {
-          report.topIPs[event.ip] = (report.topIPs[event.ip] || 0) + 1;
-        }
-
-        // Collect suspicious activities
-        if (event.level === 'warn' || event.level === 'error') {
-          report.suspiciousActivity.push(event);
-        }
-      });
-
-      // Generate recommendations
-      report.recommendations = generateSecurityRecommendations(report);
-
-      return report;
-    } catch (error) {
-      securityLogger.error('Failed to generate security report', {
-        error: error.message,
-      });
-      throw error;
     }
-  },
-
-  // Get suspicious IPs
-  getSuspiciousIPs: () => {
-    const result = [];
-    for (const [ip, data] of suspiciousIPs.entries()) {
-      result.push({
-        ip,
-        reason: data.reason,
-        timestamp: data.timestamp,
-        attempts: data.attempts,
-      });
-    }
-    return result;
-  },
-
-  // Block IP temporarily
-  blockIP: (ip, reason, duration = 3600000) => {
-    // 1 hour default
-    suspiciousIPs.set(ip, {
-      reason,
-      timestamp: Date.now(),
-      blocked: true,
-      blockUntil: Date.now() + duration,
-    });
-
-    securityLogger.warn('IP blocked', { ip, reason, duration });
   },
 
   // Check if IP is blocked
@@ -433,6 +279,47 @@ const securityMonitor = {
     }
 
     return false;
+  },
+
+  // Block IP temporarily
+  blockIP: (ip, reason, duration = 300000) => {
+    // 5 minutes default
+    suspiciousIPs.set(ip, {
+      reason,
+      timestamp: Date.now(),
+      blocked: true,
+      blockUntil: Date.now() + duration,
+    });
+
+    securityLogger.warn('IP blocked', { ip, reason, duration });
+    console.log(
+      `🚫 IP ${ip} blocked for ${Math.round(duration / 1000)}s: ${reason}`
+    );
+  },
+
+  // Create secure rate limiter
+  createSecureRateLimit: (options) => {
+    return rateLimit({
+      windowMs: options.windowMs || 15 * 60 * 1000,
+      max: options.max || 100,
+      standardHeaders: true,
+      legacyHeaders: false,
+      handler: (req, res) => {
+        securityMonitor.logSecurityEvent(SECURITY_EVENTS.RATE_LIMIT_EXCEEDED, {
+          ip: req.ip,
+          userAgent: req.get('User-Agent'),
+          url: req.originalUrl,
+          method: req.method,
+        });
+
+        res.status(429).json({
+          error: 'Too many requests',
+          message:
+            options.message || 'Rate limit exceeded. Please try again later.',
+        });
+      },
+      ...options,
+    });
   },
 };
 
@@ -458,144 +345,8 @@ function getSeverityLevel(eventType) {
   return 'info';
 }
 
-function updateIPTracking(ip, eventType) {
-  const now = Date.now();
-  const attempts = ipAttempts.get(ip) || [];
-
-  // Clean old attempts (older than 1 hour)
-  const recentAttempts = attempts.filter(
-    (attempt) => now - attempt.timestamp < 3600000
-  );
-
-  recentAttempts.push({ eventType, timestamp: now });
-  ipAttempts.set(ip, recentAttempts);
-
-  // Mark as suspicious if too many failed attempts
-  if (eventType === SECURITY_EVENTS.FAILED_LOGIN) {
-    const failedAttempts = recentAttempts.filter(
-      (attempt) => attempt.eventType === SECURITY_EVENTS.FAILED_LOGIN
-    );
-
-    if (failedAttempts.length >= 5) {
-      suspiciousIPs.set(ip, {
-        reason: 'Multiple failed login attempts',
-        timestamp: now,
-        attempts: failedAttempts.length,
-      });
-
-      securityLogger.warn('Suspicious IP detected', {
-        ip,
-        failedAttempts: failedAttempts.length,
-        timeWindow: '1 hour',
-      });
-    }
-  }
-}
-
-function getIPAttemptCount(ip) {
-  const attempts = ipAttempts.get(ip) || [];
-  return attempts.filter((attempt) => Date.now() - attempt.timestamp < 3600000)
-    .length;
-}
-
-function generateFingerprint(req) {
-  const data = `${req.get('User-Agent') || ''}${
-    req.get('Accept-Language') || ''
-  }${req.ip || ''}`;
-  return createHash('md5').update(data).digest('hex');
-}
-
-function sanitizeLogData(data) {
-  if (!data || typeof data !== 'object') return data;
-
-  const sanitized = { ...data };
-  const sensitiveFields = [
-    'password',
-    'token',
-    'secret',
-    'key',
-    'authorization',
-  ];
-
-  sensitiveFields.forEach((field) => {
-    if (sanitized[field]) {
-      sanitized[field] = '[REDACTED]';
-    }
-  });
-
-  return sanitized;
-}
-
-function checkSuspiciousActivity(logData) {
-  // Real-time alerting logic
-  if (logData.eventType === SECURITY_EVENTS.BRUTE_FORCE_ATTEMPT) {
-    console.warn(`🚨 SECURITY ALERT: Brute force attempt from ${logData.ip}`);
-
-    // Could integrate with external alerting systems here
-    // Example: Send to Slack, Discord, email, etc.
-  }
-
-  if (
-    logData.eventType === SECURITY_EVENTS.SUSPICIOUS_ACTIVITY &&
-    logData.severity === 'high'
-  ) {
-    console.warn(
-      `🚨 HIGH SEVERITY: ${logData.patternName} detected from ${logData.ip}`
-    );
-  }
-}
-
-function generateSecurityRecommendations(report) {
-  const recommendations = [];
-
-  // High number of failed logins
-  if (report.eventsByType[SECURITY_EVENTS.FAILED_LOGIN] > 100) {
-    recommendations.push({
-      priority: 'high',
-      category: 'authentication',
-      message:
-        'High number of failed login attempts detected. Consider implementing CAPTCHA or account lockout policies.',
-      action: 'Implement progressive authentication delays',
-    });
-  }
-
-  // Suspicious activity detected
-  if (report.suspiciousActivity.length > 10) {
-    recommendations.push({
-      priority: 'high',
-      category: 'security',
-      message:
-        'Multiple suspicious activities detected. Review security logs and consider blocking suspicious IPs.',
-      action: 'Review and potentially block suspicious IP addresses',
-    });
-  }
-
-  // Rate limiting triggered frequently
-  if (report.eventsByType[SECURITY_EVENTS.RATE_LIMIT_EXCEEDED] > 50) {
-    recommendations.push({
-      priority: 'medium',
-      category: 'performance',
-      message:
-        'Rate limits frequently exceeded. Consider adjusting limits or implementing progressive rate limiting.',
-      action: 'Review rate limiting configuration',
-    });
-  }
-
-  // Admin actions without MFA
-  if (report.eventsByType[SECURITY_EVENTS.ADMIN_ACTION] > 0) {
-    recommendations.push({
-      priority: 'medium',
-      category: 'access_control',
-      message:
-        'Admin actions detected. Ensure multi-factor authentication is enabled for admin accounts.',
-      action: 'Implement MFA for admin accounts',
-    });
-  }
-
-  return recommendations;
-}
-
 module.exports = {
   securityMonitor,
   SECURITY_EVENTS,
+  securityLogger,
 };

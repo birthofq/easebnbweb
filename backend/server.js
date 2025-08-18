@@ -29,6 +29,7 @@ const {
 } = require('./middleware/rateLimiting');
 
 const {
+  securityHeaders,
   additionalSecurity,
   fileUploadSecurity,
   corsOptions,
@@ -36,7 +37,7 @@ const {
 
 const { sanitizeInput } = require('./middleware/validation');
 
-// 🚨 ADD THESE 3 LINES - Security Monitoring with graceful fallback
+// Security monitoring with graceful fallback
 let securityMonitor, SECURITY_EVENTS;
 try {
   const securityModule = require('./middleware/securityMonitoring');
@@ -52,7 +53,6 @@ try {
     fileUploadMonitor: (req, res, next) => next(),
     isIPBlocked: () => false,
     logSecurityEvent: () => {},
-    createSecureRateLimit: (options) => require('express-rate-limit')(options),
   };
   SECURITY_EVENTS = {};
 }
@@ -68,116 +68,11 @@ handleUncaughtException();
 
 const app = express();
 
-// Trust proxy (important for rate limiting and IP detection)
+// Trust proxy
 app.set('trust proxy', 1);
 
-// 🚨 ADD THESE 2 LINES - Global Security Monitoring
-app.use(securityMonitor.suspiciousActivityMonitor);
-
-app.use((req, res, next) => {
-  if (securityMonitor.isIPBlocked(req.ip)) {
-    securityMonitor.logSecurityEvent(
-      SECURITY_EVENTS.UNAUTHORIZED_ACCESS,
-      {
-        reason: 'Blocked IP attempted access',
-        ip: req.ip,
-        userAgent: req.get('User-Agent'),
-      },
-      req
-    );
-
-    return res.status(403).json({
-      success: false,
-      message: 'Access denied',
-      code: 'IP_BLOCKED',
-    });
-  }
-  next();
-});
-
 // Security middleware
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        styleSrc: [
-          "'self'",
-          "'unsafe-inline'", // Required for React inline styles
-          'https://fonts.googleapis.com',
-          'https://cdnjs.cloudflare.com',
-        ],
-        scriptSrc: [
-          "'self'",
-          'https://js.paystack.co', // Paystack payment integration
-          'https://cdnjs.cloudflare.com',
-        ],
-        fontSrc: [
-          "'self'",
-          'https://fonts.gstatic.com',
-          'https://cdnjs.cloudflare.com',
-        ],
-        imgSrc: [
-          "'self'",
-          'data:',
-          'https://res.cloudinary.com', // Cloudinary images
-          'https://images.unsplash.com', // If using Unsplash
-          'https://via.placeholder.com', // Placeholder images
-        ],
-        connectSrc: [
-          "'self'",
-          'https://api.paystack.co', // Paystack API
-          'https://api.cloudinary.com', // Cloudinary API
-        ],
-        frameSrc: [
-          "'self'",
-          'https://js.paystack.co', // Paystack iframe
-        ],
-        mediaSrc: ["'self'"],
-        objectSrc: ["'none'"],
-        baseUri: ["'self'"],
-        formAction: ["'self'"],
-        frameAncestors: ["'none'"],
-        upgradeInsecureRequests: [],
-      },
-      reportOnly: false, // Set to true for testing, false for enforcement
-    },
-
-    // HTTP Strict Transport Security
-    hsts: {
-      maxAge: 31536000, // 1 year
-      includeSubDomains: true,
-      preload: true,
-    },
-
-    // Prevent clickjacking
-    frameguard: {
-      action: 'deny',
-    },
-
-    // Prevent MIME type sniffing
-    noSniff: true,
-
-    // Cross-origin embedder policy
-    crossOriginEmbedderPolicy: false, // Disable if using Cloudinary
-
-    // Cross-origin opener policy
-    crossOriginOpenerPolicy: {
-      policy: 'same-origin',
-    },
-
-    // Cross-origin resource policy
-    crossOriginResourcePolicy: {
-      policy: 'cross-origin', // Allow cross-origin requests for API
-    },
-
-    // Referrer policy
-    referrerPolicy: {
-      policy: 'strict-origin-when-cross-origin',
-    },
-  })
-);
-
+app.use(securityHeaders);
 app.use(additionalSecurity);
 
 // CORS configuration
@@ -219,6 +114,9 @@ app.use(mongoSanitize()); // NoSQL injection prevention
 app.use(hpp()); // Parameter pollution prevention
 app.use(sanitizeInput); // XSS prevention
 
+// Security monitoring
+app.use(securityMonitor.suspiciousActivityMonitor);
+
 // ETag middleware for caching
 app.use((req, res, next) => {
   const originalSend = res.json;
@@ -256,133 +154,46 @@ app.get('/health', (req, res) => {
     uptime: process.uptime(),
     environment: process.env.NODE_ENV || 'development',
     version: process.env.npm_package_version || '1.0.0',
-    security: {
-      monitoring: securityMonitor ? 'active' : 'disabled',
-      ipBlocking: 'enabled',
-      rateLimiting: 'enabled',
-    },
+    security: 'enabled',
   });
 });
 
-// 🚨 REPLACE THESE RATE LIMITERS with Security-Monitored Versions
-// General API rate limiting with monitoring
-app.use(
-  '/api/',
-  securityMonitor.createSecureRateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 100, // limit each IP to 100 requests per windowMs
-    message: 'Too many requests from this IP, please try again later.',
-  })
-);
+// Rate limiting middleware - FIXED to be more specific
+app.use('/api/', generalLimiter);
+app.use('/api/auth/login', authLimiter, securityMonitor.loginAttemptMonitor);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot-password', passwordResetLimiter);
+app.use('/api/auth/reset-password', passwordResetLimiter);
 
-// Authentication rate limiting with enhanced monitoring
-app.use(
-  '/api/auth/login',
-  securityMonitor.createSecureRateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 5, // limit each IP to 5 login attempts per 15 minutes
-    message: 'Too many login attempts, please try again later.',
-  })
-);
-
-app.use(
-  '/api/auth/register',
-  securityMonitor.createSecureRateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 3, // limit registrations
-    message: 'Too many registration attempts, please try again later.',
-  })
-);
-
-// Password reset rate limiting
-app.use(
-  '/api/auth/forgot-password',
-  securityMonitor.createSecureRateLimit({
-    windowMs: 60 * 60 * 1000, // 1 hour
-    max: 3, // limit password reset attempts
-    message: 'Too many password reset attempts, please try again later.',
-  })
-);
-
-app.use(
-  '/api/auth/reset-password',
-  securityMonitor.createSecureRateLimit({
-    windowMs: 60 * 60 * 1000, // 1 hour
-    max: 3, // limit password reset attempts
-    message: 'Too many password reset attempts, please try again later.',
-  })
-);
-
-// Booking rate limiting (only for POST requests)
+// FIXED: Only apply booking limiter to POST requests (creating bookings)
 app.use('/api/bookings', (req, res, next) => {
   // Only apply rate limiting to booking creation (POST requests)
   if (req.method === 'POST') {
-    return securityMonitor.createSecureRateLimit({
-      windowMs: 60 * 60 * 1000, // 1 hour
-      max: 10, // limit booking attempts
-      message: 'Too many booking attempts, please try again later.',
-    })(req, res, next);
+    return bookingLimiter(req, res, next);
   }
   // Skip rate limiting for GET requests (viewing bookings)
   next();
 });
 
-// File upload rate limiting with monitoring
 app.use(
   '/api/users/upload-documents',
-  securityMonitor.createSecureRateLimit({
-    windowMs: 60 * 60 * 1000, // 1 hour
-    max: 10, // limit file uploads
-    message: 'Too many file uploads, please try again later.',
-  })
+  uploadLimiter,
+  securityMonitor.fileUploadMonitor
 );
-
 app.use(
   '/api/properties/*/images',
-  securityMonitor.createSecureRateLimit({
-    windowMs: 60 * 60 * 1000, // 1 hour
-    max: 20, // limit property image uploads
-    message: 'Too many image uploads, please try again later.',
-  })
+  uploadLimiter,
+  securityMonitor.fileUploadMonitor
 );
 
 // File upload security
 app.use(fileUploadSecurity);
-// 🚨 ADD THIS LINE - File upload monitoring
-app.use(securityMonitor.fileUploadMonitor);
 
-// 🚨 MODIFY THIS LINE - Add login monitoring to auth routes
-app.use('/api/auth', securityMonitor.loginAttemptMonitor, authRoutes);
-
-// Apply standard monitoring to other routes (unchanged)
+// API Routes
+app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/properties', propertyRoutes);
 app.use('/api/bookings', bookingRoutes);
-
-// 🚨 ADD Security Admin Routes
-try {
-  const securityRoutes = require('./routes/security');
-  app.use('/api/security', securityRoutes);
-  console.log('✅ Security monitoring routes loaded');
-} catch (err) {
-  console.log('⚠️  Security routes not found, creating basic endpoint...');
-
-  // Create basic security endpoint if file doesn't exist
-  app.get('/api/security/status', (req, res) => {
-    res.json({
-      success: true,
-      message: 'Security monitoring is active',
-      timestamp: new Date().toISOString(),
-      features: {
-        suspiciousActivityMonitoring: 'active',
-        ipBlocking: 'active',
-        loginAttemptTracking: 'active',
-        fileUploadMonitoring: 'active',
-        rateLimitMonitoring: 'active',
-      },
-    });
-  });
-}
 
 // Try to load optional routes (only if they exist)
 try {
@@ -409,15 +220,6 @@ try {
   console.log('⚠️  Admin routes not found, skipping...');
 }
 
-// 🚨 ADD Swagger Documentation (if available)
-try {
-  const { specs, swaggerUi, swaggerOptions } = require('./config/swagger');
-  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(specs, swaggerOptions));
-  console.log('✅ API Documentation available at /api-docs');
-} catch (err) {
-  console.log('⚠️  Swagger documentation not configured, skipping...');
-}
-
 // Catch unhandled routes
 app.all('*', handleNotFound);
 
@@ -440,47 +242,15 @@ const startServer = async () => {
       );
       console.log(`🚀 Server running on port ${PORT}`);
       console.log(`📊 Health check: http://localhost:${PORT}/health`);
-      console.log(
-        `🛡️  Security monitoring: ${securityMonitor ? 'ACTIVE' : 'DISABLED'}`
-      );
 
       if (process.env.NODE_ENV !== 'production') {
-        console.log(`🔒 Security Features Enabled:`);
-        console.log(`   • Rate limiting with monitoring`);
-        console.log(`   • Input validation & XSS protection`);
-        if (securityMonitor) {
-          console.log(`   • Suspicious activity detection`);
-          console.log(`   • IP blocking for threats`);
-          console.log(`   • Login attempt tracking`);
-          console.log(`   • File upload monitoring`);
-          console.log(`   • Admin action logging`);
-        }
-        console.log(`🛡️  Headers: Helmet security headers applied`);
-
-        // Try to show API docs link
-        try {
-          require('./config/swagger');
-          console.log(
-            `📚 API Documentation: http://localhost:${PORT}/api-docs`
-          );
-        } catch (e) {
-          // Swagger not available
-        }
-      }
-
-      // 🚨 Log server startup
-      try {
-        securityMonitor.logSecurityEvent(SECURITY_EVENTS.DATA_ACCESS, {
-          action: 'server_started',
-          port: PORT,
-          environment: process.env.NODE_ENV || 'development',
-          timestamp: new Date().toISOString(),
-        });
-      } catch (monitorError) {
         console.log(
-          '⚠️  Security monitoring log failed:',
-          monitorError.message
+          `🔒 Security: Rate limiting, input validation, XSS protection enabled`
         );
+        console.log(
+          `🛡️  Headers: Security headers applied (relaxed for development)`
+        );
+        console.log(`🌐 CORS: All origins allowed in development`);
       }
     });
 

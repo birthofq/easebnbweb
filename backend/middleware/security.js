@@ -1,62 +1,66 @@
-// backend/middleware/security.js
 const helmet = require('helmet');
-const csrf = require('csurf');
 const cookieParser = require('cookie-parser');
 
-// Security headers configuration
+// Security headers configuration - RELAXED for development
 const securityHeaders = helmet({
-  // Content Security Policy
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: [
-        "'self'",
-        "'unsafe-inline'", // Required for React inline styles
-        'https://fonts.googleapis.com',
-        'https://cdnjs.cloudflare.com',
-      ],
-      scriptSrc: [
-        "'self'",
-        'https://js.paystack.co', // Paystack payment integration
-        'https://cdnjs.cloudflare.com',
-      ],
-      fontSrc: [
-        "'self'",
-        'https://fonts.gstatic.com',
-        'https://cdnjs.cloudflare.com',
-      ],
-      imgSrc: [
-        "'self'",
-        'data:',
-        'https://res.cloudinary.com', // Cloudinary images
-        'https://images.unsplash.com', // If using Unsplash
-        'https://via.placeholder.com', // Placeholder images
-      ],
-      connectSrc: [
-        "'self'",
-        'https://api.paystack.co', // Paystack API
-        'https://api.cloudinary.com', // Cloudinary API
-      ],
-      frameSrc: [
-        "'self'",
-        'https://js.paystack.co', // Paystack iframe
-      ],
-      mediaSrc: ["'self'"],
-      objectSrc: ["'none'"],
-      baseUri: ["'self'"],
-      formAction: ["'self'"],
-      frameAncestors: ["'none'"],
-      upgradeInsecureRequests: [],
-    },
-    reportOnly: false, // Set to true for testing, false for enforcement
-  },
+  // Content Security Policy - RELAXED
+  contentSecurityPolicy:
+    process.env.NODE_ENV === 'production'
+      ? {
+          directives: {
+            defaultSrc: ["'self'"],
+            styleSrc: [
+              "'self'",
+              "'unsafe-inline'", // Required for React inline styles
+              'https://fonts.googleapis.com',
+              'https://cdnjs.cloudflare.com',
+            ],
+            scriptSrc: [
+              "'self'",
+              "'unsafe-eval'", // Required for development
+              'https://js.paystack.co', // Paystack payment integration
+              'https://cdnjs.cloudflare.com',
+            ],
+            fontSrc: [
+              "'self'",
+              'https://fonts.gstatic.com',
+              'https://cdnjs.cloudflare.com',
+            ],
+            imgSrc: [
+              "'self'",
+              'data:',
+              'https://res.cloudinary.com', // Cloudinary images
+              'https://images.unsplash.com', // If using Unsplash
+              'https://via.placeholder.com', // Placeholder images
+            ],
+            connectSrc: [
+              "'self'",
+              'https://api.paystack.co', // Paystack API
+              'https://api.cloudinary.com', // Cloudinary API
+            ],
+            frameSrc: [
+              "'self'",
+              'https://js.paystack.co', // Paystack iframe
+            ],
+            mediaSrc: ["'self'"],
+            objectSrc: ["'none'"],
+            baseUri: ["'self'"],
+            formAction: ["'self'"],
+            frameAncestors: ["'none'"],
+          },
+          reportOnly: false,
+        }
+      : false, // DISABLE CSP in development
 
-  // HTTP Strict Transport Security
-  hsts: {
-    maxAge: 31536000, // 1 year
-    includeSubDomains: true,
-    preload: true,
-  },
+  // HTTP Strict Transport Security - ONLY in production
+  hsts:
+    process.env.NODE_ENV === 'production'
+      ? {
+          maxAge: 31536000, // 1 year
+          includeSubDomains: true,
+          preload: true,
+        }
+      : false,
 
   // Prevent clickjacking
   frameguard: {
@@ -66,18 +70,10 @@ const securityHeaders = helmet({
   // Prevent MIME type sniffing
   noSniff: true,
 
-  // Cross-origin embedder policy
-  crossOriginEmbedderPolicy: false, // Disable if using Cloudinary
-
-  // Cross-origin opener policy
-  crossOriginOpenerPolicy: {
-    policy: 'same-origin',
-  },
-
-  // Cross-origin resource policy
-  crossOriginResourcePolicy: {
-    policy: 'cross-origin', // Allow cross-origin requests for API
-  },
+  // Cross-origin policies - RELAXED for development
+  crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: false,
+  crossOriginResourcePolicy: false,
 
   // Referrer policy
   referrerPolicy: {
@@ -85,41 +81,22 @@ const securityHeaders = helmet({
   },
 });
 
-// CSRF protection configuration
-const csrfProtection = csrf({
-  cookie: {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production', // HTTPS only in production
-    sameSite: 'strict',
-    maxAge: 3600000, // 1 hour
-  },
-  ignoreMethods: ['GET', 'HEAD', 'OPTIONS'], // Don't require CSRF token for safe methods
-  value: (req) => {
-    // Check multiple locations for CSRF token
-    return (
-      req.body._csrf ||
-      req.query._csrf ||
-      req.headers['csrf-token'] ||
-      req.headers['xsrf-token'] ||
-      req.headers['x-csrf-token'] ||
-      req.headers['x-xsrf-token']
-    );
-  },
-});
-
-// Custom security middleware
+// Custom security middleware - SIMPLIFIED
 const additionalSecurity = (req, res, next) => {
   // Remove X-Powered-By header
   res.removeHeader('X-Powered-By');
 
-  // Add custom security headers
+  // Add basic security headers
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
-  res.setHeader(
-    'Strict-Transport-Security',
-    'max-age=31536000; includeSubDomains; preload'
-  );
+
+  // Only add HSTS in production
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains; preload'
+    );
+  }
 
   // Prevent caching of sensitive pages
   if (req.path.includes('/admin') || req.path.includes('/dashboard')) {
@@ -171,23 +148,6 @@ const fileUploadSecurity = (req, res, next) => {
   next();
 };
 
-// API versioning security
-const apiVersionSecurity = (req, res, next) => {
-  const apiVersion = req.headers['api-version'] || '1.0';
-
-  // Validate API version
-  const supportedVersions = ['1.0'];
-  if (!supportedVersions.includes(apiVersion)) {
-    return res.status(400).json({
-      error: 'Unsupported API version',
-      message: `Supported versions: ${supportedVersions.join(', ')}`,
-    });
-  }
-
-  req.apiVersion = apiVersion;
-  next();
-};
-
 // Request size limiting
 const requestSizeLimiter = (req, res, next) => {
   const maxSize = 10 * 1024 * 1024; // 10MB
@@ -205,9 +165,15 @@ const requestSizeLimiter = (req, res, next) => {
   next();
 };
 
-// CORS configuration for production
+// CORS configuration - FIXED for development
 const corsOptions = {
   origin: function (origin, callback) {
+    // In development, allow all origins
+    if (process.env.NODE_ENV !== 'production') {
+      return callback(null, true);
+    }
+
+    // In production, be more restrictive
     const allowedOrigins = [
       process.env.FRONTEND_URL || 'http://localhost:3000',
       'https://yourdomain.com', // Replace with your production domain
@@ -237,14 +203,13 @@ const corsOptions = {
     'api-version',
   ],
   exposedHeaders: ['x-auth-token'],
+  optionsSuccessStatus: 200, // Some legacy browsers choke on 204
 };
 
 module.exports = {
   securityHeaders,
-  csrfProtection,
   additionalSecurity,
   fileUploadSecurity,
-  apiVersionSecurity,
   requestSizeLimiter,
   corsOptions,
   cookieParser,
