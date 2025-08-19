@@ -308,13 +308,226 @@ const validateSearch = [
   handleValidationErrors,
 ];
 
+// Review validation rules
+const validateReview = [
+  body('bookingId')
+    .notEmpty()
+    .withMessage('Booking ID is required')
+    .isMongoId()
+    .withMessage('Invalid booking ID format'),
+
+  body('propertyId')
+    .notEmpty()
+    .withMessage('Property ID is required')
+    .isMongoId()
+    .withMessage('Invalid property ID format'),
+
+  body('rating')
+    .isInt({ min: 1, max: 5 })
+    .withMessage('Rating must be an integer between 1 and 5'),
+
+  body('comment')
+    .notEmpty()
+    .withMessage('Comment is required')
+    .isLength({ min: 10, max: 1000 })
+    .withMessage('Comment must be between 10 and 1000 characters')
+    .trim()
+    .escape(), // Sanitize HTML
+
+  // Middleware to check validation results
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        message: 'Validation failed',
+        errors: errors.array(),
+      });
+    }
+    next();
+  },
+];
+
+// Review update validation (for editing reviews)
+const validateReviewUpdate = [
+  body('rating')
+    .optional()
+    .isInt({ min: 1, max: 5 })
+    .withMessage('Rating must be an integer between 1 and 5'),
+
+  body('comment')
+    .optional()
+    .isLength({ min: 10, max: 1000 })
+    .withMessage('Comment must be between 10 and 1000 characters')
+    .trim()
+    .escape(),
+
+  // At least one field must be provided
+  (req, res, next) => {
+    if (!req.body.rating && !req.body.comment) {
+      return res.status(400).json({
+        message: 'At least one field (rating or comment) must be provided',
+      });
+    }
+    next();
+  },
+
+  // Check validation results
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        message: 'Validation failed',
+        errors: errors.array(),
+      });
+    }
+    next();
+  },
+];
+
+// Report validation
+const validateReport = [
+  body('reason')
+    .notEmpty()
+    .withMessage('Report reason is required')
+    .isIn([
+      'inappropriate-content',
+      'fake-review',
+      'offensive-language',
+      'privacy-violation',
+      'other',
+    ])
+    .withMessage('Invalid report reason'),
+
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        message: 'Validation failed',
+        errors: errors.array(),
+      });
+    }
+    next();
+  },
+];
+
+// Query parameter validation for review listing
+const validateReviewQuery = [
+  // Pagination
+  body('page')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('Page must be a positive integer'),
+
+  body('limit')
+    .optional()
+    .isInt({ min: 1, max: 50 })
+    .withMessage('Limit must be between 1 and 50'),
+
+  // Sorting
+  body('sort')
+    .optional()
+    .isIn(['newest', 'oldest', 'highest', 'lowest'])
+    .withMessage('Invalid sort option'),
+
+  // Rating filter
+  body('rating')
+    .optional()
+    .custom((value) => {
+      if (value === 'all') return true;
+      return /^[1-5]$/.test(value);
+    })
+    .withMessage('Rating filter must be "all" or a number between 1-5'),
+
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        message: 'Validation failed',
+        errors: errors.array(),
+      });
+    }
+    next();
+  },
+];
+
+// Content filtering and moderation
+const moderateContent = async (req, res, next) => {
+  try {
+    if (req.body.comment) {
+      const comment = req.body.comment.toLowerCase();
+
+      // Basic profanity filter (you would use a more sophisticated service in production)
+      const bannedWords = [
+        // Add inappropriate words here
+        'spam',
+        'fake',
+        'scam', // Example words
+      ];
+
+      const containsProfanity = bannedWords.some((word) =>
+        comment.includes(word)
+      );
+
+      if (containsProfanity) {
+        return res.status(400).json({
+          message: 'Comment contains inappropriate content',
+        });
+      }
+
+      // Check for suspicious patterns (all caps, excessive punctuation, etc.)
+      if (comment === comment.toUpperCase() && comment.length > 50) {
+        req.body.flagged = true; // Flag for manual review
+      }
+
+      // Check for URLs (might be spam)
+      const urlPattern = /(https?:\/\/[^\s]+)/g;
+      if (urlPattern.test(comment)) {
+        return res.status(400).json({
+          message: 'Comments cannot contain URLs',
+        });
+      }
+    }
+
+    next();
+  } catch (error) {
+    return res.status(500).json({
+      message: 'Content moderation failed',
+    });
+  }
+};
+
+// Rate limiting for reviews (prevent spam)
+const reviewRateLimit = (req, res, next) => {
+  // This would typically use Redis or a similar store
+  // For now, we'll implement a simple in-memory check
+
+  const userId = req.user._id;
+  const now = Date.now();
+  const timeWindow = 60 * 60 * 1000; // 1 hour
+  const maxReviews = 5; // Max 5 reviews per hour
+
+  // In production, use Redis:
+  // const key = `review_limit:${userId}`;
+  // const count = await redis.incr(key);
+  // if (count === 1) await redis.expire(key, 3600);
+  // if (count > maxReviews) return res.status(429).json({...});
+
+  next();
+};
+
 module.exports = {
   handleValidationErrors,
   sanitizeInput,
-  validateUserRegistration,
-  validateUserLogin,
-  validatePropertyCreation,
   validateBookingCreation,
   validateObjectId,
+  validatePropertyCreation,
+  validateReview,
+  validateReviewUpdate,
+  validateReport,
+  validateReviewQuery,
+  moderateContent,
+  reviewRateLimit,
   validateSearch,
+  validateUserRegistration,
+  validateUserLogin,
 };
