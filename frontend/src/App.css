@@ -1450,7 +1450,7 @@ body {
 
 .price {
   font-weight: bold;
-  color: #27ae60;
+  color: #ff5a5f;
 }
 
 .special-requests {
@@ -4812,7 +4812,7 @@ bar {
 }
 
 .property-bookings .meta-item .price {
-  color: #28a745;
+  color: #000;
   font-size: 1.2rem;
   font-weight: 700;
 }
