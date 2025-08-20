@@ -235,6 +235,7 @@ const AddProperty = () => {
             <textarea
               id='description'
               name='description'
+              placeholder='tell us about your property'
               value={formData.description}
               onChange={handleChange}
               rows='4'
@@ -307,7 +308,7 @@ const AddProperty = () => {
           <h2>Pricing & Capacity</h2>
 
           <div className='form-group'>
-            <label htmlFor='price'>Price per night ($)</label>
+            <label htmlFor='price'>Price per night (₦)</label>
             <input
               type='number'
               id='price'

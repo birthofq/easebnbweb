@@ -670,9 +670,6 @@ router.get('/', async (req, res) => {
   }
 });
 
-// NOW ALL PARAMETERIZED ROUTES (:id) COME AFTER SPECIFIC ROUTES
-
-// Get single property - MUST BE AFTER all specific routes
 router.get('/:id', async (req, res) => {
   try {
     // Add ObjectId validation to prevent casting errors
@@ -682,7 +679,7 @@ router.get('/:id', async (req, res) => {
 
     const property = await Property.findById(req.params.id).populate(
       'host',
-      'firstName lastName avatar'
+      'firstName lastName avatar createdAt'
     );
     if (!property) {
       return res.status(404).json({ message: 'Property not found' });

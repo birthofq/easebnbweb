@@ -27,6 +27,7 @@ import PropertyBookings from './pages/PropertyBookings';
 import ManageUsers from './pages/ManageUsers';
 import HostRoute from './components/HostRoute';
 import EditProfile from './pages/EditProfile';
+import MyReviews from './pages/MyReviews';
 
 function App() {
   return (
@@ -98,6 +99,17 @@ function App() {
                     </VerifiedRoute>
                   }
                 />
+
+                {/* Reviews Route */}
+                <Route
+                  path='/my-reviews'
+                  element={
+                    <VerifiedRoute>
+                      <MyReviews />
+                    </VerifiedRoute>
+                  }
+                />
+
                 <Route
                   path='/become-host'
                   element={

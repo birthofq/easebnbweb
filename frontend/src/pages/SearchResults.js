@@ -451,10 +451,10 @@ const SearchResults = () => {
 
 const PropertyCard = ({ property }) => {
   const formatPrice = (price) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-NG', {
       style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 0,
+      currency: 'NGN',
+      minimumFractionDigits: 0, // removes kobo decimals
     }).format(price);
   };
 

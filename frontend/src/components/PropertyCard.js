@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 
 const PropertyCard = ({ property }) => {
   const formatPrice = (price) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-NG', {
       style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 0,
+      currency: 'NGN',
+      minimumFractionDigits: 0, // removes kobo decimals
     }).format(price);
   };
 
@@ -23,7 +23,7 @@ const PropertyCard = ({ property }) => {
 
   return (
     <Link to={`/property/${property._id}`} className='property-card'>
-      <div className='property-image'>
+      <div className='property-card-image'>
         <img
           src={getMainImage()}
           alt={property.title}

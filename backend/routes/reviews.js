@@ -364,6 +364,103 @@ router.delete('/:reviewId', auth, async (req, res) => {
   }
 });
 
+// Get bookings that can be reviewed (completed bookings without reviews)
+router.get('/reviewable-bookings', auth, async (req, res) => {
+  try {
+    // Find completed bookings for the user that don't have reviews yet
+    const completedBookings = await Booking.find({
+      guest: req.user._id,
+      status: 'completed',
+    })
+      .populate('property', 'title location images')
+      .sort({ checkOut: -1 }); // Most recent first
+
+    // Get reviews already written by this user
+    const existingReviews = await Review.find({
+      guest: req.user._id,
+    }).select('booking');
+
+    const reviewedBookingIds = existingReviews.map((review) =>
+      review.booking.toString()
+    );
+
+    // Filter out bookings that already have reviews
+    const reviewableBookings = completedBookings.filter(
+      (booking) => !reviewedBookingIds.includes(booking._id.toString())
+    );
+
+    res.json(reviewableBookings);
+  } catch (error) {
+    console.error('Error fetching reviewable bookings:', error);
+    res.status(500).json({
+      message: 'Server error',
+      error: error.message,
+    });
+  }
+});
+
+// Check if a specific booking can be reviewed
+router.get('/can-review/:bookingId', auth, async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    // Check if booking exists and belongs to user
+    const booking = await Booking.findById(bookingId);
+    if (!booking) {
+      return res.status(404).json({
+        canReview: false,
+        reason: 'Booking not found',
+      });
+    }
+
+    if (booking.guest.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        canReview: false,
+        reason: 'Not authorized to review this booking',
+      });
+    }
+
+    // Check if booking is completed
+    if (booking.status !== 'completed') {
+      return res.status(400).json({
+        canReview: false,
+        reason: 'Can only review completed bookings',
+      });
+    }
+
+    // Check if review already exists
+    const existingReview = await Review.findOne({ booking: bookingId });
+    if (existingReview) {
+      return res.status(400).json({
+        canReview: false,
+        reason: 'Review already exists for this booking',
+      });
+    }
+
+    // Check if booking is too old (optional - e.g., can only review within 1 year)
+    const oneYearAgo = new Date();
+    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+
+    if (booking.checkOut < oneYearAgo) {
+      return res.status(400).json({
+        canReview: false,
+        reason: 'Booking is too old to review (must be within 1 year)',
+      });
+    }
+
+    res.json({
+      canReview: true,
+      reason: 'Booking can be reviewed',
+    });
+  } catch (error) {
+    console.error('Error checking review eligibility:', error);
+    res.status(500).json({
+      message: 'Server error',
+      error: error.message,
+    });
+  }
+});
+
 // Helper function to update property rating
 async function updatePropertyRating(propertyId) {
   try {

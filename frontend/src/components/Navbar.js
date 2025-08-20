@@ -44,6 +44,15 @@ const Navbar = () => {
                 My Bookings
               </Link>
 
+              {/* New Reviews Link */}
+              <Link
+                to='/my-reviews'
+                className='nav-link'
+                onClick={handleNavClose}
+              >
+                My Reviews
+              </Link>
+
               {hasUserPermission(user, 'create_listing') && (
                 <Link
                   to='/add-property'
@@ -62,6 +71,13 @@ const Navbar = () => {
                   onClick={handleNavClose}
                 >
                   Become a Host
+                </Link>
+              )}
+
+              {/* Admin Panel Link */}
+              {user.role === 'admin' && (
+                <Link to='/admin' className='nav-link' onClick={handleNavClose}>
+                  Admin Panel
                 </Link>
               )}
 
@@ -91,7 +107,7 @@ const Navbar = () => {
             </>
           )}
         </div>
-        <div class='hamburger' onClick={() => setMenuActive(!menuActive)}>
+        <div className='hamburger' onClick={() => setMenuActive(!menuActive)}>
           <span></span>
           <span></span>
           <span></span>
