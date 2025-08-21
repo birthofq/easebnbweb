@@ -75,6 +75,8 @@ const Profile = () => {
     }
   };
 
+  console.log(loading);
+
   const handleResendVerification = async () => {
     if (!user?.email) return;
 
@@ -126,6 +128,19 @@ const Profile = () => {
     };
     return colors[status] || '#95a5a6';
   };
+
+  if (loading) {
+    return (
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading dashboard data ...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return (

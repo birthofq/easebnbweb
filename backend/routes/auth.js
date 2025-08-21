@@ -727,6 +727,8 @@ router.post('/login', async (req, res) => {
         email: user.email,
         isHost: user.isHost,
         isEmailConfirmed: user.isEmailConfirmed,
+        role: user.role,
+        createdAt: user.createdAt,
       },
       // Warn if email not confirmed but allow login
       ...(user.isEmailConfirmed

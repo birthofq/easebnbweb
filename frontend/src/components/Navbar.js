@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { hasUserPermission } from '../utils/roleHelpers';
 
 const Navbar = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, loading } = useAuth();
   const [menuActive, setMenuActive] = useState(false);
   const navigate = useNavigate();
 
