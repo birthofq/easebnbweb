@@ -277,14 +277,6 @@ const Profile = () => {
             </>
           ) : (
             <>
-              <Link to='/' className='action-card'>
-                <div className='action-icon'>🔍</div>
-                <div className='action-text'>
-                  <h3>Find Places</h3>
-                  <p>Search for accommodations</p>
-                </div>
-              </Link>
-
               <Link to='/become-host' className='action-card'>
                 <div className='action-icon'>🏡</div>
                 <div className='action-text'>
@@ -294,6 +286,14 @@ const Profile = () => {
               </Link>
             </>
           )}
+
+          <Link to='/' className='action-card'>
+            <div className='action-icon'>🔍</div>
+            <div className='action-text'>
+              <h3>Find Places</h3>
+              <p>Search for accommodations</p>
+            </div>
+          </Link>
 
           <Link to='/bookings' className='action-card'>
             <div className='action-icon'>📅</div>

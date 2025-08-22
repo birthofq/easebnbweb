@@ -365,7 +365,10 @@ const BookingHistory = () => {
                 : `No ${filter} bookings found.`}
             </p>
             {filter !== 'all' && (
-              <button onClick={() => setFilter('all')} className='view-all-btn'>
+              <button
+                onClick={() => setFilter('all')}
+                className='btn-primary btn'
+              >
                 View All Bookings
               </button>
             )}

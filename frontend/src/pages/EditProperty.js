@@ -607,7 +607,7 @@ const PropertyEdit = () => {
         <div className='form-actions'>
           <button
             type='button'
-            onClick={() => navigate(`/property/${id}`)}
+            onClick={() => navigate(-1)}
             className='cancel-btn'
             disabled={loading}
           >

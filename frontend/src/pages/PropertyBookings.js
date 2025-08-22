@@ -2,6 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
+const formatCurrency = (amount) => {
+  return new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+  }).format(amount);
+};
+
 const PropertyBookings = () => {
   const { id } = useParams(); // Property ID from URL
   const navigate = useNavigate();
@@ -123,13 +130,6 @@ const PropertyBookings = () => {
     });
   };
 
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(amount);
-  };
-
   const getStatusColor = (status) => {
     switch (status) {
       case 'pending':
@@ -147,8 +147,13 @@ const PropertyBookings = () => {
 
   if (loading) {
     return (
-      <div className='property-bookings'>
-        <div className='loading-spinner'>Loading bookings...</div>
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading bookings ...</p>
+        </div>
       </div>
     );
   }
@@ -170,14 +175,14 @@ const PropertyBookings = () => {
     <div className='property-bookings'>
       {/* Header */}
       <div className='page-header'>
-        <div className='header-content'>
-          <div className='breadcrumb'>
-            <Link to='/my-properties'>My Properties</Link>
-            <span> / </span>
-            <span>{property?.title}</span>
-            <span> / </span>
-            <span>Bookings</span>
-          </div>
+        <div className='breadcrumb'>
+          <Link to='/my-properties'>My Properties</Link>
+          <span> / </span>
+          <span>{property?.title}</span>
+          <span> / </span>
+          <span>Bookings</span>
+        </div>
+        <div className='page-header-content'>
           <h1>Property Bookings</h1>
           <div className='property-info'>
             <h2>{property?.title}</h2>
@@ -301,13 +306,6 @@ const BookingCard = ({ booking, onStatusUpdate, hasPermission }) => {
       month: 'short',
       day: 'numeric',
     });
-  };
-
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(amount);
   };
 
   const getStatusColor = (status) => {

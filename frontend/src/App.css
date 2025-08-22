@@ -983,7 +983,7 @@ body {
 }
 
 .booking-history-filter-buttons button.active {
-  background: #fe734a;
+  background: #ff5a5f;
   color: white;
 }
 
@@ -4477,11 +4477,6 @@ bar {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
 }
 
-.property-bookings .header-content {
-  max-width: 1000px;
-  margin: 0 auto;
-}
-
 .property-bookings .breadcrumb {
   display: flex;
   align-items: center;
@@ -4547,16 +4542,6 @@ bar {
 .property-bookings .stat-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
-}
-
-.property-bookings .stat-card.revenue {
-  background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
-  color: white;
-}
-
-.property-bookings .stat-card.revenue .stat-number,
-.property-bookings .stat-card.revenue .stat-label {
-  color: white;
 }
 
 .property-bookings .stat-number {

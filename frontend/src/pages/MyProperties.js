@@ -196,8 +196,13 @@ const MyProperties = () => {
 
   if (loading) {
     return (
-      <div className='my-properties'>
-        <div className='loading-spinner'>Loading your properties...</div>
+      <div className='application'>
+        <div className='loading-container'>
+          <div className='loading-spinner'>
+            <div className='spinner'></div>
+          </div>
+          <p>Loading your properties ...</p>
+        </div>
       </div>
     );
   }
@@ -205,7 +210,7 @@ const MyProperties = () => {
   return (
     <div className='my-properties'>
       <div className='page-header'>
-        <div className='header-content'>
+        <div className='page-header-content'>
           <h1>My Properties</h1>
           <p>Manage your listings and track their performance</p>
         </div>
@@ -348,7 +353,7 @@ const MyProperties = () => {
                 <div className='stats-grid-modal'>
                   <div className='stat-item-modal'>
                     <span className='stat-value-modal'>
-                      ${deleteModal.property.price || 0}
+                      ₦{deleteModal.property.price || 0}
                     </span>
                     <span className='stat-label-modal'>Per Night</span>
                   </div>
@@ -442,7 +447,7 @@ const PropertyCard = ({
 
   return (
     <div className={`property-card ${showMenu ? 'menu-open' : ''}`}>
-      <div className='property-image'>
+      <div className='property-card-image'>
         {property.images && property.images.length > 0 ? (
           <img src={property.images[0]} alt={property.title} />
         ) : (
@@ -545,7 +550,7 @@ const PropertyCard = ({
                 <div className='stats-grid-modal'>
                   <div className='stat-item-modal'>
                     <span className='stat-value-modal'>
-                      ${property.price || 0}
+                      ₦{property.price || 0}
                     </span>
                     <span className='stat-label-modal'>Per Night</span>
                   </div>
@@ -605,7 +610,7 @@ const PropertyCard = ({
 
         <div className='property-stats'>
           <div className='stat-item'>
-            <span className='stat-value'>${property.price}</span>
+            <span className='stat-value'>₦{property.price}</span>
             <span className='stat-label'>per night</span>
           </div>
 
