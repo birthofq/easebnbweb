@@ -28,6 +28,10 @@ import ManageUsers from './pages/ManageUsers';
 import HostRoute from './components/HostRoute';
 import EditProfile from './pages/EditProfile';
 import MyReviews from './pages/MyReviews';
+import Notifications from './pages/Notifications';
+import HostReservations from './pages/HostReservations';
+import BookingPayment from './pages/BookingPayment';
+import BookingConfirmation from './pages/BookingConfirmation';
 
 function App() {
   return (
@@ -57,6 +61,24 @@ function App() {
                   element={<ResetPassword />}
                 />
                 <Route path='/property/:id' element={<PropertyDetails />} />
+
+                {/* Booking Payment Routes */}
+                <Route
+                  path='/bookings/:bookingId/payment'
+                  element={
+                    <VerifiedRoute>
+                      <BookingPayment />
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/bookings/:bookingId/confirmation'
+                  element={
+                    <VerifiedRoute>
+                      <BookingConfirmation />
+                    </VerifiedRoute>
+                  }
+                />
 
                 {/* Protected User Routes with proper action props */}
                 {/* <Route
@@ -109,6 +131,14 @@ function App() {
                     </VerifiedRoute>
                   }
                 />
+                <Route
+                  path='/notifications'
+                  element={
+                    <VerifiedRoute>
+                      <Notifications />
+                    </VerifiedRoute>
+                  }
+                />
 
                 <Route
                   path='/become-host'
@@ -136,6 +166,16 @@ function App() {
                     <VerifiedRoute action='create_listing'>
                       <HostRoute>
                         <AddProperty />
+                      </HostRoute>
+                    </VerifiedRoute>
+                  }
+                />
+                <Route
+                  path='/host/reservations'
+                  element={
+                    <VerifiedRoute>
+                      <HostRoute>
+                        <HostReservations />
                       </HostRoute>
                     </VerifiedRoute>
                   }

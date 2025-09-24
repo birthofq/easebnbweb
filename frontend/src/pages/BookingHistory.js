@@ -20,10 +20,15 @@ const BookingHistory = () => {
   const [actionLoading, setActionLoading] = useState(null);
   const [checkInCode, setCheckInCode] = useState('');
   const [showCheckInModal, setShowCheckInModal] = useState(null);
+  const [selectedBooking, setSelectedBooking] = useState(null);
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
 
   // Filter bookings based on selected filter
-  const filteredBookings =
-    filter === 'all' ? bookings : getBookingsByStatus(filter);
+  const filteredBookings = filter === 'all' 
+    ? bookings 
+    : filter === 'completed'
+    ? bookings.filter(booking => ['completed', 'checked-out', 'cancelled', 'rejected'].includes(booking.status))
+    : getBookingsByStatus(filter);
 
   // Handle booking cancellation
   const handleCancelBooking = async (bookingId) => {
@@ -169,6 +174,85 @@ const BookingHistory = () => {
     return diffDays;
   };
 
+  // Handle booking click to show details
+  const handleBookingClick = (booking) => {
+    setSelectedBooking(booking);
+    setShowDetailsModal(true);
+  };
+
+  // Close details modal
+  const closeDetailsModal = () => {
+    setSelectedBooking(null);
+    setShowDetailsModal(false);
+  };
+
+  // Get detailed status information
+  const getDetailedStatusInfo = (booking) => {
+    const statusDetails = {
+      pending: {
+        icon: '⏳',
+        message: 'Waiting for host approval',
+        description:
+          'Your booking request is pending host approval. The host has 30 minutes to respond.',
+        color: '#ffc107',
+      },
+      approved: {
+        icon: '✅',
+        message: 'Approved by host - Payment required',
+        description:
+          'Your booking has been approved! Complete payment to confirm your reservation.',
+        color: '#28a745',
+      },
+      confirmed: {
+        icon: '🎉',
+        message: 'Booking confirmed',
+        description:
+          'Payment successful! Your booking is confirmed. Check-in details will be provided closer to your stay.',
+        color: '#007bff',
+      },
+      'checked-in': {
+        icon: '🏠',
+        message: 'Checked in',
+        description: 'You have successfully checked in. Enjoy your stay!',
+        color: '#17a2b8',
+      },
+      'checked-out': {
+        icon: '👋',
+        message: 'Checked out',
+        description: 'You have checked out. Thank you for staying with us!',
+        color: '#6c757d',
+      },
+      completed: {
+        icon: '✨',
+        message: 'Booking completed',
+        description:
+          'Your stay is complete. We hope you had a great experience!',
+        color: '#28a745',
+      },
+      cancelled: {
+        icon: '❌',
+        message: 'Booking cancelled',
+        description: 'This booking has been cancelled.',
+        color: '#dc3545',
+      },
+      rejected: {
+        icon: '❌',
+        message: 'Booking rejected',
+        description: 'Unfortunately, the host declined your booking request.',
+        color: '#dc3545',
+      },
+    };
+
+    return (
+      statusDetails[booking.status] || {
+        icon: '📋',
+        message: booking.status,
+        description: `Booking status: ${booking.status}`,
+        color: '#6c757d',
+      }
+    );
+  };
+
   // Error handling
   useEffect(() => {
     if (error) {
@@ -241,7 +325,7 @@ const BookingHistory = () => {
             className={filter === 'completed' ? 'active' : ''}
             onClick={() => setFilter('completed')}
           >
-            Completed ({getBookingsByStatus('completed').length})
+            Completed ({bookings.filter(booking => ['completed', 'checked-out', 'cancelled', 'rejected'].includes(booking.status)).length})
           </button>
         </div>
       </div>
@@ -254,7 +338,11 @@ const BookingHistory = () => {
             const nights = calculateNights(booking.checkIn, booking.checkOut);
 
             return (
-              <div key={booking._id} className='booking-card'>
+              <div
+                key={booking._id}
+                className='booking-card clickable'
+                onClick={() => handleBookingClick(booking)}
+              >
                 <div className='booking-image'>
                   <img
                     src={
@@ -306,12 +394,14 @@ const BookingHistory = () => {
 
                   <div className='booking-info'>
                     <div className='info-row'>
-                      <span>Guests:</span>
+                      <span>Guests: </span>
                       <span>{booking.guests}</span>
                     </div>
                     <div className='info-row'>
-                      <span>Total:</span>
-                      <span className='price'>${booking.totalPrice}</span>
+                      <span>Total: </span>
+                      <span className='info-row-price'>
+                        ₦ {booking.totalPrice}
+                      </span>
                     </div>
                     {booking.specialRequests && (
                       <div className='special-requests'>
@@ -325,7 +415,7 @@ const BookingHistory = () => {
                   <div className='booking-meta'>
                     <small>
                       Booked on:{' '}
-                      {formatDate(booking.createdAt || booking.bookingDate)}
+                      {formatDate(booking.createdAt || booking.bookingDate)}{' '}
                     </small>
                     {booking.updatedAt &&
                       booking.updatedAt !== booking.createdAt && (
@@ -337,7 +427,10 @@ const BookingHistory = () => {
 
                   {/* Action buttons */}
                   {actions.length > 0 && (
-                    <div className='booking-actions'>
+                    <div
+                      className='booking-actions'
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {actions.map((action, index) => (
                         <button
                           key={index}
@@ -352,6 +445,9 @@ const BookingHistory = () => {
                       ))}
                     </div>
                   )}
+
+                  {/* Click to view details indicator */}
+                  <div className='click-indicator'>Click to view details →</div>
                 </div>
               </div>
             );
@@ -375,6 +471,233 @@ const BookingHistory = () => {
           </div>
         )}
       </div>
+
+      {/* Booking Details Modal */}
+      {showDetailsModal && selectedBooking && (
+        <div className='modal-overlay' onClick={closeDetailsModal}>
+          <div
+            className='modal-content booking-details-modal'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className='modal-header'>
+              <h3>Booking Details</h3>
+              <button className='close-btn' onClick={closeDetailsModal}>
+                ×
+              </button>
+            </div>
+
+            <div className='modal-body'>
+              {(() => {
+                const statusInfo = getDetailedStatusInfo(selectedBooking);
+                const nights = calculateNights(
+                  selectedBooking.checkIn,
+                  selectedBooking.checkOut
+                );
+                const actions = getBookingActions(selectedBooking);
+
+                return (
+                  <div className='booking-details-content'>
+                    {/* Property Info */}
+                    <div className='property-section'>
+                      <img
+                        src={
+                          selectedBooking.property?.images?.[0] ||
+                          '/placeholder-image.jpg'
+                        }
+                        alt={selectedBooking.property?.title || 'Property'}
+                        className='property-image-large'
+                      />
+                      <h4>{selectedBooking.property?.title}</h4>
+                      <p className='property-location'>
+                        {selectedBooking.property?.location?.city},{' '}
+                        {selectedBooking.property?.location?.country}
+                      </p>
+                    </div>
+
+                    {/* Status Information */}
+                    <div
+                      className='status-section'
+                      style={{ borderColor: statusInfo.color }}
+                    >
+                      <div className='status-header'>
+                        <span className='status-icon'>{statusInfo.icon}</span>
+                        <h5 style={{ color: statusInfo.color }}>
+                          {statusInfo.message}
+                        </h5>
+                      </div>
+                      <p className='status-description'>
+                        {statusInfo.description}
+                      </p>
+                    </div>
+
+                    {/* Booking Information */}
+                    <div className='booking-info-section'>
+                      <h5>Booking Information</h5>
+                      <div className='info-grid'>
+                        <div className='info-item'>
+                          <span className='label'>Booking ID:</span>
+                          <span className='value'>{selectedBooking._id}</span>
+                        </div>
+                        <div className='info-item'>
+                          <span className='label'>Check-in:</span>
+                          <span className='value'>
+                            {formatDate(selectedBooking.checkIn)}
+                          </span>
+                        </div>
+                        <div className='info-item'>
+                          <span className='label'>Check-out:</span>
+                          <span className='value'>
+                            {formatDate(selectedBooking.checkOut)}
+                          </span>
+                        </div>
+                        <div className='info-item'>
+                          <span className='label'>Duration:</span>
+                          <span className='value'>
+                            {nights} {nights === 1 ? 'night' : 'nights'}
+                          </span>
+                        </div>
+                        <div className='info-item'>
+                          <span className='label'>Guests:</span>
+                          <span className='value'>
+                            {selectedBooking.guests}
+                          </span>
+                        </div>
+                        <div className='info-item'>
+                          <span className='label'>Total Amount:</span>
+                          <span className='value price'>
+                            ₦{selectedBooking.totalPrice}
+                          </span>
+                        </div>
+                        <div className='info-item'>
+                          <span className='label'>Payment Status:</span>
+                          <span
+                            className={`value payment-status ${
+                              selectedBooking.paymentStatus || 'pending'
+                            }`}
+                          >
+                            {selectedBooking.paymentStatus || 'Pending'}
+                          </span>
+                        </div>
+                        <div className='info-item'>
+                          <span className='label'>Booked On:</span>
+                          <span className='value'>
+                            {formatDate(selectedBooking.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Special Requests */}
+                    {selectedBooking.specialRequests && (
+                      <div className='special-requests-section'>
+                        <h5>Special Requests</h5>
+                        <p className='special-requests-text'>
+                          {selectedBooking.specialRequests}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Host Information */}
+                    {selectedBooking.property?.host && (
+                      <div className='host-section'>
+                        <h5>Host Information</h5>
+                        <div className='host-info'>
+                          <span className='host-name'>
+                            {selectedBooking.property.host.firstName}{' '}
+                            {selectedBooking.property.host.lastName}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Timeline/History */}
+                    <div className='timeline-section'>
+                      <h5>Booking Timeline</h5>
+                      <div className='timeline'>
+                        <div className='timeline-item completed'>
+                          <span className='timeline-icon'>📝</span>
+                          <div className='timeline-content'>
+                            <strong>Booking Requested</strong>
+                            <small>
+                              {formatDate(selectedBooking.createdAt)}
+                            </small>
+                          </div>
+                        </div>
+
+                        {selectedBooking.hostApprovedAt && (
+                          <div className='timeline-item completed'>
+                            <span className='timeline-icon'>✅</span>
+                            <div className='timeline-content'>
+                              <strong>Approved by Host</strong>
+                              <small>
+                                {formatDate(selectedBooking.hostApprovedAt)}
+                              </small>
+                            </div>
+                          </div>
+                        )}
+
+                        {selectedBooking.paymentVerifiedAt && (
+                          <div className='timeline-item completed'>
+                            <span className='timeline-icon'>💳</span>
+                            <div className='timeline-content'>
+                              <strong>Payment Completed</strong>
+                              <small>
+                                {formatDate(selectedBooking.paymentVerifiedAt)}
+                              </small>
+                            </div>
+                          </div>
+                        )}
+
+                        {selectedBooking.checkInAt && (
+                          <div className='timeline-item completed'>
+                            <span className='timeline-icon'>🏠</span>
+                            <div className='timeline-content'>
+                              <strong>Checked In</strong>
+                              <small>
+                                {formatDate(selectedBooking.checkInAt)}
+                              </small>
+                            </div>
+                          </div>
+                        )}
+
+                        {selectedBooking.checkOutAt && (
+                          <div className='timeline-item completed'>
+                            <span className='timeline-icon'>👋</span>
+                            <div className='timeline-content'>
+                              <strong>Checked Out</strong>
+                              <small>
+                                {formatDate(selectedBooking.checkOutAt)}
+                              </small>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Action Buttons in Modal */}
+                    {actions.length > 0 && (
+                      <div className='modal-booking-actions'>
+                        {actions.map((action, index) => (
+                          <button
+                            key={index}
+                            onClick={action.onClick}
+                            className={action.className}
+                            disabled={actionLoading === selectedBooking._id}
+                          >
+                            {actionLoading === selectedBooking._id
+                              ? 'Loading...'
+                              : action.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Check-in Modal */}
       {showCheckInModal && (

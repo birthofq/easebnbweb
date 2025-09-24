@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useProperty } from '../context/PropertyContext';
 import { useAuth } from '../context/AuthContext';
 import BookingModal from '../components/BookingModal';
@@ -9,6 +9,7 @@ import StarRating from '../components/StarRating';
 
 const PropertyDetails = () => {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const { getProperty } = useProperty();
   const { user } = useAuth();
   const [property, setProperty] = useState(null);
@@ -16,10 +17,18 @@ const PropertyDetails = () => {
   const [error, setError] = useState('');
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [activeSection, setActiveSection] = useState('overview');
+  const [approvedBooking, setApprovedBooking] = useState(null);
+  const [bookingLoading, setBookingLoading] = useState(false);
 
   useEffect(() => {
     loadPropertyDetails();
-  }, [id]);
+    
+    // Check for booking query parameter
+    const bookingId = searchParams.get('booking');
+    if (bookingId) {
+      loadApprovedBooking(bookingId);
+    }
+  }, [id, searchParams]);
 
   const loadPropertyDetails = async () => {
     try {
@@ -32,6 +41,31 @@ const PropertyDetails = () => {
       setError('Failed to load property details. Please try again.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadApprovedBooking = async (bookingId) => {
+    try {
+      setBookingLoading(true);
+      const response = await fetch(`/api/bookings/${bookingId}/status`, {
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+      });
+      
+      if (response.ok) {
+        const booking = await response.json();
+        
+        // Only show if booking is approved and needs payment
+        if (booking.hostApprovalStatus === 'approved' && booking.paymentStatus === 'pending') {
+          setApprovedBooking(booking);
+          setShowBookingModal(true); // Show the booking modal for payment
+        }
+      }
+    } catch (error) {
+      console.error('Error loading approved booking:', error);
+    } finally {
+      setBookingLoading(false);
     }
   };
 
@@ -296,6 +330,18 @@ const PropertyDetails = () => {
 
         {/* Booking Sidebar */}
         <div className='booking-sidebar'>
+          {approvedBooking && (
+            <div className='booking-approved-notice'>
+              <h4>🎉 Booking Approved!</h4>
+              <p>Your host has approved your booking request. Complete your payment to confirm your stay.</p>
+              <div className='approved-booking-details'>
+                <p><strong>Check-in:</strong> {new Date(approvedBooking.checkIn).toLocaleDateString()}</p>
+                <p><strong>Check-out:</strong> {new Date(approvedBooking.checkOut).toLocaleDateString()}</p>
+                <p><strong>Total:</strong> ₦{approvedBooking.totalPrice.toLocaleString()}</p>
+              </div>
+            </div>
+          )}
+          
           <div className='booking-card'>
             <div className='booking-price'>
               <span className='price'>{formatPrice(property.price)}</span>
@@ -317,7 +363,7 @@ const PropertyDetails = () => {
                   onClick={() => setShowBookingModal(true)}
                   className='btn-primary book-button'
                 >
-                  Check Availability
+                  {approvedBooking ? 'Complete Payment' : 'Check Availability'}
                 </button>
               ) : (
                 <div className='login-required'>
@@ -369,6 +415,7 @@ const PropertyDetails = () => {
         isOpen={showBookingModal}
         onClose={() => setShowBookingModal(false)}
         onBookingComplete={handleBookingComplete}
+        approvedBooking={approvedBooking}
       />
     </div>
   );

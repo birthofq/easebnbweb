@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { hasUserPermission } from '../utils/roleHelpers';
+import NotificationBell from './NotificationBell';
 
 const Navbar = () => {
   const { user, logout, loading } = useAuth();
@@ -63,6 +64,16 @@ const Navbar = () => {
                 </Link>
               )}
 
+              {hasUserPermission(user, 'create_listing') && (
+                <Link
+                  to='/host/reservations'
+                  className='nav-link'
+                  onClick={handleNavClose}
+                >
+                  Host Reservations
+                </Link>
+              )}
+
               {/* Show "Become a Host" for non-hosts */}
               {hasUserPermission(user, 'become_host') && (
                 <Link
@@ -81,6 +92,7 @@ const Navbar = () => {
                 </Link>
               )}
 
+              <NotificationBell />
               <button
                 onClick={() => {
                   handleLogout();

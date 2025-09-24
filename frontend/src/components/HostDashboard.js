@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { transactionService } from '../services/transactionService';
+import HostReservationManager from './HostReservationManager';
 import axios from 'axios';
 
 const HostDashboard = () => {
@@ -329,6 +330,11 @@ const HostDashboard = () => {
 
       {/* Main Content Grid */}
       <div className='dashboard-content'>
+        {/* Pending Reservations Section */}
+        <div className='dashboard-section full-width'>
+          <HostReservationManager />
+        </div>
+
         {/* Recent Bookings */}
         <div className='dashboard-section'>
           <div className='section-header'>

@@ -4,7 +4,7 @@ import axios from 'axios';
 import { useProperty } from '../context/PropertyContext';
 
 const Dashboard = () => {
-  const { user } = useAuth();
+  const { user, isHost } = useAuth();
   const [stats, setStats] = useState({
     totalBookings: 0,
     totalProperties: 0,
@@ -19,32 +19,77 @@ const Dashboard = () => {
   }, []);
 
   const loadDashboardData = async () => {
+    setLoading(true);
+    
     try {
-      const bookingsResponse = await axios.get('/api/bookings/my-bookings');
-      const hostBookingsResponse = await axios.get(
-        '/api/bookings/host-bookings'
-      );
-      fetchProperties();
+      // Create promises for all data fetching operations
+      const dataPromises = [];
+      
+      // Always fetch user bookings
+      dataPromises.push(axios.get('/api/bookings/my-bookings'));
+      
+      // If user is a host, fetch host-specific data
+      if (isHost()) {
+        dataPromises.push(axios.get('/api/bookings/host-bookings'));
+        dataPromises.push(axios.get('/api/properties'));
+      }
 
+      // Wait for all promises to resolve
+      const responses = await Promise.all(dataPromises);
+      
+      const bookingsResponse = responses[0];
       setRecentBookings(bookingsResponse.data.slice(0, 5));
 
       // Calculate stats
       const totalBookings = bookingsResponse.data.length;
-      const totalRevenue = hostBookingsResponse.data.reduce(
-        (sum, booking) => sum + booking.totalPrice,
-        0
-      );
+      let totalRevenue = 0;
+      let totalProperties = 0;
 
-      const hostProperties = properties.filter((p) => p.host._id === user._id);
+      // Process host-specific data if user is a host
+      if (isHost() && responses.length > 1) {
+        const hostBookingsResponse = responses[1];
+        const propertiesResponse = responses[2];
+        
+        // Calculate total revenue from host bookings
+        totalRevenue = hostBookingsResponse.data.reduce(
+          (sum, booking) => sum + (booking.totalPrice || 0),
+          0
+        );
 
+        // Calculate total properties owned by this host
+        const allProperties = propertiesResponse.data.properties || propertiesResponse.data;
+        const hostProperties = allProperties.filter((p) => 
+          p.host._id === user._id || p.host === user._id
+        );
+        totalProperties = hostProperties.length;
+        
+        console.log('Host data loaded:', {
+          totalRevenue,
+          totalProperties,
+          hostBookings: hostBookingsResponse.data.length,
+          allProperties: allProperties.length,
+          filteredProperties: hostProperties.length
+        });
+      }
+
+      // Set all stats at once
       setStats({
         totalBookings,
-        totalProperties: hostProperties.length,
+        totalProperties,
         totalRevenue,
       });
+
+      console.log('Dashboard stats set:', {
+        totalBookings,
+        totalProperties,
+        totalRevenue,
+        isHost: isHost()
+      });
+      
     } catch (error) {
       console.error('Error loading dashboard data:', error);
     } finally {
+      // Only clear loading after ALL operations complete
       setLoading(false);
     }
   };
@@ -64,15 +109,19 @@ const Dashboard = () => {
           <p className='stat-number'>{stats.totalBookings}</p>
         </div>
 
-        <div className='stat-card'>
-          <h3>Properties Listed</h3>
-          <p className='stat-number'>{stats.totalProperties}</p>
-        </div>
+        {isHost() && (
+          <>
+            <div className='stat-card'>
+              <h3>Properties Listed</h3>
+              <p className='stat-number'>{stats.totalProperties}</p>
+            </div>
 
-        <div className='stat-card'>
-          <h3>Total Revenue</h3>
-          <p className='stat-number'>${stats.totalRevenue}</p>
-        </div>
+            <div className='stat-card'>
+              <h3>Total Revenue</h3>
+              <p className='stat-number'>${stats.totalRevenue}</p>
+            </div>
+          </>
+        )}
       </div>
 
       <div className='recent-bookings'>

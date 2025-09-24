@@ -7,9 +7,8 @@ export const useProperty = () => {
   return useContext(PropertyContext);
 };
 
-// Configure axios defaults
-axios.defaults.baseURL =
-  process.env.REACT_APP_API_URL || 'http://localhost:5000';
+// Configure axios defaults - Use proxy instead of direct baseURL
+// axios.defaults.baseURL = process.env.REACT_APP_API_URL || 'http://localhost:6000';
 axios.defaults.timeout = 15000; // 15 second timeout
 
 export const PropertyProvider = ({ children }) => {

@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 
 const Profile = () => {
-  const { user, logout, resendVerificationEmail } = useAuth();
+  const { user, logout, resendVerificationEmail, isHost } = useAuth();
   const { fetchProperties, properties } = useProperty();
   const [stats, setStats] = useState({
     totalBookings: 0,
@@ -29,27 +29,96 @@ const Profile = () => {
   const fetchProfileData = async () => {
     try {
       setLoading(true);
-      const [bookingsResponse, hostBookingsResponse] = await Promise.all([
-        axios.get('/api/bookings/my-bookings'),
-        axios.get('/api/bookings/host-bookings'),
-      ]);
 
-      await fetchProperties();
-      const hostProperties = properties.filter((p) => p.host._id === user._id);
+      console.log('=== PROFILE DATA FETCH START ===');
+      console.log('User:', user);
+      console.log('User isHost flag:', user?.isHost);
+      console.log('User role:', user?.role);
+      console.log('isHost() function result:', isHost());
 
-      // Calculate stats
-      const totalRevenue = hostBookingsResponse.data.reduce(
-        (sum, booking) => sum + booking.totalPrice,
-        0
-      );
+      // Always fetch user bookings first
+      const bookingsResponse = await axios.get('/api/bookings/my-bookings');
+      console.log('User bookings loaded:', bookingsResponse.data.length);
 
-      setStats({
+      let totalRevenue = 0;
+      let totalListings = 0;
+
+      // If user is a host, fetch host-specific data
+      const userIsHost = isHost();
+      console.log('Checking if user is host:', userIsHost);
+
+      if (userIsHost) {
+        console.log('User is host, fetching host data...');
+
+        try {
+          // Fetch host bookings and properties in parallel
+          const [hostBookingsResponse, propertiesResponse] = await Promise.all([
+            axios.get('/api/bookings/host-bookings'),
+            axios.get('/api/properties'),
+          ]);
+
+          console.log(
+            'Host bookings response:',
+            hostBookingsResponse.data.length
+          );
+          console.log('Properties response:', propertiesResponse.data);
+
+          // Calculate total revenue from host bookings - only count paid/completed bookings
+          totalRevenue = hostBookingsResponse.data
+            .filter(booking => 
+              booking.paymentStatus === 'paid' && 
+              ['confirmed', 'checked-in', 'checked-out', 'completed'].includes(booking.status)
+            )
+            .reduce((sum, booking) => {
+              // Host gets 96% (minus 4% platform fee)
+              const hostEarnings = Math.round((booking.totalPrice || 0) * 0.96);
+              return sum + hostEarnings;
+            }, 0);
+          console.log('Total revenue calculated:', totalRevenue);
+
+          // Calculate total properties owned by this host
+          const allProperties =
+            propertiesResponse.data.properties || propertiesResponse.data;
+          console.log('All properties:', allProperties.length);
+          console.log(
+            'Looking for properties with host._id or host.id:',
+            user._id || user.id
+          );
+
+          const userId = user._id || user.id; // Handle both _id and id formats
+          const hostProperties = allProperties.filter((p) => {
+            const matches =
+              p.host._id === userId ||
+              p.host === userId ||
+              p.host.id === userId;
+            console.log(
+              `Property "${p.title}" host: ${
+                p.host._id || p.host || p.host.id
+              }, matches: ${matches}`
+            );
+            return matches;
+          });
+
+          totalListings = hostProperties.length;
+          console.log('Host properties found:', totalListings);
+        } catch (hostError) {
+          console.error('Error fetching host data:', hostError);
+        }
+      } else {
+        console.log('User is not a host, skipping host data...');
+      }
+
+      // Set all stats at once
+      const newStats = {
         totalBookings: bookingsResponse.data.length,
-        totalListings: hostProperties.length,
+        totalListings: totalListings,
         totalRevenue: totalRevenue,
-        totalReviews: 0, // You can add review count logic if needed
+        totalReviews: 0,
         memberSince: user.createdAt,
-      });
+      };
+
+      console.log('Setting stats:', newStats);
+      setStats(newStats);
 
       // Set recent activity using bookings
       const recentBookings = bookingsResponse.data
@@ -67,10 +136,12 @@ const Profile = () => {
         }));
 
       setRecentActivity(recentBookings);
+      console.log('=== PROFILE DATA FETCH COMPLETE ===');
     } catch (error) {
       console.error('Error fetching profile data:', error);
       setError('Failed to load profile data');
     } finally {
+      // Only clear loading after ALL operations complete
       setLoading(false);
     }
   };
@@ -113,9 +184,9 @@ const Profile = () => {
   };
 
   const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-NG', {
       style: 'currency',
-      currency: 'USD',
+      currency: 'NGN',
     }).format(amount);
   };
 
@@ -239,17 +310,21 @@ const Profile = () => {
             <div className='stat-label'>Total Bookings</div>
           </div>
 
-          <div className='stat-card'>
-            <div className='stat-number'>{stats.totalListings}</div>
-            <div className='stat-label'>Properties Listed</div>
-          </div>
+          {isHost() && (
+            <>
+              <div className='stat-card'>
+                <div className='stat-number'>{stats.totalListings}</div>
+                <div className='stat-label'>Properties Listed</div>
+              </div>
 
-          <div className='stat-card'>
-            <div className='stat-number'>
-              {formatCurrency(stats.totalRevenue)}
-            </div>
-            <div className='stat-label'>Total Revenue</div>
-          </div>
+              <div className='stat-card'>
+                <div className='stat-number'>
+                  {formatCurrency(stats.totalRevenue)}
+                </div>
+                <div className='stat-label'>Total Revenue</div>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
