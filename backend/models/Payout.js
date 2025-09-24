@@ -40,7 +40,7 @@ const payoutSchema = new mongoose.Schema({
     min: 0,
   }, // Original booking amount
   platformCommission: {
-    rate: { type: Number, required: true, default: 0.1 }, // 10% default
+    rate: { type: Number, required: true, default: 0.04 }, // 4% default
     amount: { type: Number, required: true },
   },
   processingFee: {
@@ -202,7 +202,7 @@ payoutSchema.methods.generatePayoutId = function () {
 // Calculate payout amounts
 payoutSchema.methods.calculateAmounts = function (
   grossAmount,
-  commissionRate = 0.1
+  commissionRate = 0.04
 ) {
   this.grossAmount = grossAmount;
   this.platformCommission.rate = commissionRate;

@@ -15,7 +15,7 @@ const bookingSchema = new mongoose.Schema({
   // Enhanced status management
   status: {
     type: String,
-    enum: ['pending', 'confirmed', 'checked-in', 'completed', 'cancelled'],
+    enum: ['pending', 'approved', 'confirmed', 'checked-in', 'checked-out', 'completed', 'cancelled', 'rejected'],
     default: 'pending',
   },
 
@@ -23,11 +23,15 @@ const bookingSchema = new mongoose.Schema({
   hostApprovalRequired: { type: Boolean, default: true },
   hostApprovalStatus: {
     type: String,
-    enum: ['pending', 'approved', 'rejected'],
+    enum: ['pending', 'approved', 'rejected', 'timeout'],
     default: 'pending',
   },
   hostApprovedAt: { type: Date },
   hostApprovedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  
+  // Reservation system
+  reservationExpiresAt: { type: Date },
+  isReservation: { type: Boolean, default: false },
 
   // Auto-approval settings
   autoApprove: { type: Boolean, default: false },
@@ -71,7 +75,7 @@ const bookingSchema = new mongoose.Schema({
     {
       status: {
         type: String,
-        enum: ['pending', 'confirmed', 'checked-in', 'completed', 'cancelled'],
+        enum: ['pending', 'accepted', 'approved', 'confirmed', 'checked-in', 'checked-out', 'completed', 'cancelled', 'rejected'],
       },
       changedAt: { type: Date, default: Date.now },
       changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -99,11 +103,14 @@ bookingSchema.pre('save', function (next) {
 // Instance methods for status management
 bookingSchema.methods.updateStatus = function (newStatus, userId, reason = '') {
   const validTransitions = {
-    pending: ['confirmed', 'cancelled'],
+    pending: ['approved', 'rejected', 'cancelled'],
+    approved: ['confirmed', 'rejected', 'cancelled'],
     confirmed: ['checked-in', 'cancelled'],
-    'checked-in': ['completed', 'cancelled'],
+    'checked-in': ['checked-out', 'cancelled'],
+    'checked-out': ['completed'],
     completed: [],
     cancelled: [],
+    rejected: [],
   };
 
   if (!validTransitions[this.status].includes(newStatus)) {
@@ -132,7 +139,7 @@ bookingSchema.methods.updateStatus = function (newStatus, userId, reason = '') {
 };
 
 // Method for host approval
-bookingSchema.methods.approveByHost = function (hostId, autoApprove = false) {
+bookingSchema.methods.approveByHost = async function (hostId, autoApprove = false) {
   if (autoApprove) {
     this.autoApprove = true;
     this.autoApprovedAt = new Date();
@@ -143,16 +150,23 @@ bookingSchema.methods.approveByHost = function (hostId, autoApprove = false) {
     this.hostApprovedBy = hostId;
   }
 
-  // Auto-confirm if payment is already completed
-  if (this.paymentStatus === 'paid') {
-    return this.updateStatus(
-      'confirmed',
-      hostId,
-      'Auto-confirmed after host approval and payment'
-    );
-  }
+  // Determine final status based on payment
+  const finalStatus = this.paymentStatus === 'paid' ? 'confirmed' : 'approved';
+  const reason = this.paymentStatus === 'paid' 
+    ? 'Auto-confirmed after host approval and payment'
+    : 'Host approved the booking request';
 
-  return this.save();
+  // Update status only once
+  return await this.updateStatus(finalStatus, hostId, reason);
+};
+
+// Method for host rejection
+bookingSchema.methods.rejectByHost = async function (hostId, reason = '') {
+  this.hostApprovalStatus = 'rejected';
+  this.hostApprovedAt = new Date();
+  this.hostApprovedBy = hostId;
+  
+  return await this.updateStatus('rejected', hostId, reason || 'Host rejected the booking request');
 };
 
 // Method for check-in
@@ -180,7 +194,7 @@ bookingSchema.methods.performCheckIn = function (
 };
 
 // Method for check-out
-bookingSchema.methods.performCheckOut = function (userId) {
+bookingSchema.methods.performCheckOut = async function (userId) {
   if (this.status !== 'checked-in') {
     throw new Error('Guest must be checked in before check-out');
   }
@@ -189,7 +203,53 @@ bookingSchema.methods.performCheckOut = function (userId) {
   this.checkOutStatus = 'completed';
   this.checkOutVerifiedBy = userId;
 
-  return this.updateStatus('completed', userId, 'Guest checked out');
+  // Update status to checked-out first
+  await this.updateStatus('checked-out', userId, 'Guest checked out');
+
+  // Create payout for host after checkout
+  try {
+    const Transaction = require('./Transaction');
+    const Payout = require('./Payout');
+    
+    // Find the payment transaction for this booking
+    const paymentTransaction = await Transaction.findOne({
+      booking: this._id,
+      type: 'payment',
+      status: 'completed'
+    });
+
+    if (paymentTransaction) {
+      // Create payout for host
+      const payout = await Payout.createFromTransaction(
+        paymentTransaction,
+        'check_out' // Trigger event
+      );
+
+      // Set bank details from host profile
+      const User = require('./User');
+      const host = await User.findById(paymentTransaction.host);
+      if (host && host.bankDetails) {
+        payout.setBankDetails(host.bankDetails);
+      }
+
+      // Mark as eligible for payout (can be processed immediately or next day)
+      await payout.markEligible();
+
+      console.log(`✅ Payout created for booking ${this._id}: ${payout.payoutId}`);
+      
+      // Now update to completed after payout is created
+      await this.updateStatus('completed', userId, 'Payout created and booking completed');
+    } else {
+      // If no payment transaction found, just mark as completed
+      await this.updateStatus('completed', userId, 'Booking completed (no payment transaction found)');
+    }
+  } catch (payoutError) {
+    console.error('❌ Failed to create payout after checkout:', payoutError);
+    // Still mark as completed even if payout creation fails
+    await this.updateStatus('completed', userId, 'Booking completed (payout creation failed)');
+  }
+
+  return this;
 };
 
 // Method to check if booking can be cancelled

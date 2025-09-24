@@ -1,6 +1,7 @@
 const express = require('express');
 const Booking = require('../models/Booking');
 const Property = require('../models/Property');
+const User = require('../models/User');
 const {
   auth,
   isPropertyHost,
@@ -8,9 +9,202 @@ const {
 } = require('../middleware/auth');
 const { verifyEmail } = require('../middleware/verifyEmail');
 const { sendTemplatedEmail } = require('../utils/emailService');
+const { notificationCreators } = require('../utils/notificationService');
 const router = express.Router();
 
-// Create booking (enhanced with auto-approval check)
+// Helper function to schedule booking timeout
+const scheduleBookingTimeout = (bookingId) => {
+  setTimeout(async () => {
+    try {
+      const booking = await Booking.findById(bookingId);
+      if (booking && booking.hostApprovalStatus === 'pending' && booking.status === 'pending') {
+        booking.hostApprovalStatus = 'timeout';
+        booking.hostApprovedAt = new Date();
+        await booking.updateStatus('rejected', null, 'Host approval timeout (30 minutes)');
+        
+        console.log(`Booking ${bookingId} automatically rejected due to timeout`);
+        
+        // Send timeout notification to guest
+        try {
+          const guest = await User.findById(booking.guest);
+          const property = await Property.findById(booking.property);
+          
+          if (guest && property) {
+            await notificationCreators.bookingTimeout(guest._id, {
+              bookingId: booking._id,
+              propertyId: property._id,
+              propertyName: property.title
+            });
+          }
+        } catch (notificationError) {
+          console.error('Failed to send timeout notification:', notificationError);
+        }
+        
+        // Send timeout email to guest
+        try {
+          const guest = await User.findById(booking.guest);
+          const property = await Property.findById(booking.property);
+          
+          if (guest && property && guest.email) {
+            await sendTemplatedEmail(guest.email, 'bookingTimeout', {
+              name: guest.firstName,
+              propertyName: property.title,
+              bookingId: booking._id
+            });
+            
+            console.log(`Booking timeout email sent to ${guest.email}`);
+          }
+        } catch (emailError) {
+          console.error('Failed to send booking timeout email:', emailError);
+        }
+      }
+    } catch (error) {
+      console.error('Error handling booking timeout:', error);
+    }
+  }, 30 * 60 * 1000); // 30 minutes
+};
+
+// Create booking reservation (new flow - no payment yet)
+router.post(
+  '/reserve',
+  auth,
+  verifyEmail('book_listing'),
+  preventSelfBooking,
+  async (req, res) => {
+    try {
+      const {
+        propertyId,
+        checkIn,
+        checkOut,
+        guests,
+        totalPrice,
+        specialRequests,
+      } = req.body;
+
+      const property = await Property.findById(propertyId).populate(
+        'host',
+        'email firstName lastName'
+      );
+      if (!property) {
+        return res.status(404).json({ message: 'Property not found' });
+      }
+
+      // Check for overlapping bookings
+      const overlappingBooking = await Booking.findOne({
+        property: propertyId,
+        status: { $in: ['pending', 'confirmed', 'checked-in'] },
+        $or: [{ checkIn: { $lte: checkOut }, checkOut: { $gte: checkIn } }],
+      });
+
+      if (overlappingBooking) {
+        return res.status(400).json({
+          message: 'Property is not available for selected dates',
+        });
+      }
+
+      // Create reservation without payment
+      const booking = new Booking({
+        guest: req.user._id,
+        property: propertyId,
+        checkIn,
+        checkOut,
+        guests,
+        totalPrice,
+        specialRequests: specialRequests || '',
+        status: 'pending',
+        hostApprovalRequired: true,
+        hostApprovalStatus: 'pending',
+        paymentStatus: 'pending',
+        reservationExpiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 minutes from now
+      });
+
+      await booking.save();
+
+      // Schedule automatic timeout
+      scheduleBookingTimeout(booking._id);
+
+      await booking.populate([
+        { path: 'property', select: 'title location images' },
+        { path: 'guest', select: 'firstName lastName email' },
+      ]);
+
+      // Send notification to host
+      try {
+        await notificationCreators.bookingRequest(property.host._id, {
+          bookingId: booking._id,
+          propertyId: property._id,
+          propertyName: property.title,
+          guestId: req.user._id,
+          guestName: `${req.user.firstName} ${req.user.lastName}`,
+          checkIn: new Date(checkIn).toLocaleDateString(),
+          checkOut: new Date(checkOut).toLocaleDateString(),
+          guests: guests,
+          amount: totalPrice
+        });
+      } catch (notificationError) {
+        console.error('Host notification failed:', notificationError);
+      }
+
+      // Send booking request email to host
+      try {
+        const approvalLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/host/reservations?booking=${booking._id}`;
+        
+        await sendTemplatedEmail(property.host.email, 'hostBookingRequest', {
+          name: property.host.firstName || 'Property Host',
+          bookingDetails: {
+            propertyName: property.title,
+            guestName: `${req.user.firstName} ${req.user.lastName}`,
+            checkIn: new Date(checkIn).toLocaleDateString(),
+            checkOut: new Date(checkOut).toLocaleDateString(),
+            guests: guests,
+            amount: totalPrice,
+            bookingId: booking._id
+          },
+          approvalLink: approvalLink,
+          expiryTime: '30 minutes'
+        });
+
+        console.log(`Host booking request email sent to ${property.host.email}`);
+      } catch (emailError) {
+        console.error('Failed to send host booking request email:', emailError);
+      }
+
+      res.status(201).json(booking);
+    } catch (error) {
+      console.error('❌ Create reservation error:', error);
+      res.status(500).json({ message: 'Server error', error: error.message });
+    }
+  }
+);
+
+// Get booking status (for polling)
+router.get('/:id/status', auth, async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id)
+      .populate('property', 'title location')
+      .populate('guest', 'firstName lastName email');
+
+    if (!booking) {
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+
+    // Check authorization
+    const isGuest = booking.guest._id.toString() === req.user._id.toString();
+    const property = await Property.findById(booking.property._id);
+    const isHost = property && property.host.toString() === req.user._id.toString();
+
+    if (!isGuest && !isHost) {
+      return res.status(403).json({ message: 'Not authorized' });
+    }
+
+    res.json(booking);
+  } catch (error) {
+    console.error('❌ Get booking status error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// Create booking (enhanced with auto-approval check) - Keep for backward compatibility
 router.post(
   '/',
   auth,
@@ -101,6 +295,7 @@ router.post(
             {
               name: property.host.firstName || 'Property Host',
               bookingDetails: {
+                propertyName: property.title,
                 guestName: `${req.user.firstName} ${req.user.lastName}`,
                 checkIn: new Date(checkIn).toLocaleDateString(),
                 checkOut: new Date(checkOut).toLocaleDateString(),
@@ -191,60 +386,122 @@ router.put('/:id/host-approval', auth, async (req, res) => {
   try {
     const { action, reason } = req.body; // action: 'approve' | 'reject'
 
-    const booking = await Booking.findById(req.params.id);
+    const booking = await Booking.findById(req.params.id)
+      .populate('guest', 'firstName lastName email')
+      .populate('property', 'title location host');
+
     if (!booking) {
       return res.status(404).json({ message: 'Booking not found' });
     }
 
     // Verify user is the host
-    const property = await Property.findById(booking.property);
-    if (!property || property.host.toString() !== req.user._id.toString()) {
+    if (!booking.property || booking.property.host.toString() !== req.user._id.toString()) {
       return res
         .status(403)
         .json({ message: 'Only the property host can approve bookings' });
     }
 
+    // Check if booking is still pending
+    if (booking.status !== 'pending' || booking.hostApprovalStatus !== 'pending') {
+      return res.status(400).json({ 
+        message: 'Booking is no longer pending approval',
+        currentStatus: booking.status,
+        approvalStatus: booking.hostApprovalStatus
+      });
+    }
+
     if (action === 'approve') {
       await booking.approveByHost(req.user._id);
 
-      // If payment is already completed, auto-confirm
-      if (booking.paymentStatus === 'paid') {
-        await booking.updateStatus(
-          'confirmed',
-          req.user._id,
-          'Auto-confirmed after host approval and payment'
-        );
-      }
-      await sendTemplatedEmail(booking.guest.email, 'bookingConfirmation', {
-        name: booking.guest.firstName,
-        bookingDetails: {
-          propertyName: property.title,
+      // Send approval notification to guest
+      try {
+        await notificationCreators.bookingApproved(booking.guest._id, {
+          bookingId: booking._id,
+          propertyId: booking.property._id,
+          propertyName: booking.property.title,
+          hostId: req.user._id,
           checkIn: new Date(booking.checkIn).toLocaleDateString(),
           checkOut: new Date(booking.checkOut).toLocaleDateString(),
-          amount: booking.totalPrice,
-        },
-      });
-    } else if (action === 'reject') {
-      booking.hostApprovalStatus = 'rejected';
-      booking.hostApprovedAt = new Date();
-      booking.hostApprovedBy = req.user._id;
+          amount: booking.totalPrice
+        });
+      } catch (notificationError) {
+        console.error('Failed to send approval notification:', notificationError);
+      }
 
-      await booking.updateStatus(
-        'cancelled',
-        req.user._id,
-        reason || 'Rejected by host'
-      );
+      // Send approval email to guest
+      try {
+        const paymentLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/bookings/${booking._id}/payment`;
+        
+        await sendTemplatedEmail(booking.guest.email, 'bookingApproved', {
+          name: booking.guest.firstName,
+          bookingDetails: {
+            propertyName: booking.property.title,
+            checkIn: new Date(booking.checkIn).toLocaleDateString(),
+            checkOut: new Date(booking.checkOut).toLocaleDateString(),
+            amount: booking.totalPrice
+          },
+          paymentLink: paymentLink
+        });
+
+        console.log(`Booking approval email sent to ${booking.guest.email}`);
+      } catch (emailError) {
+        console.error('Failed to send booking approval email:', emailError);
+      }
+
+    } else if (action === 'reject') {
+      await booking.rejectByHost(req.user._id, reason);
+
+      // Send rejection notification to guest
+      try {
+        await notificationCreators.bookingRejected(booking.guest._id, {
+          bookingId: booking._id,
+          propertyId: booking.property._id,
+          propertyName: booking.property.title,
+          hostId: req.user._id,
+          checkIn: new Date(booking.checkIn).toLocaleDateString(),
+          checkOut: new Date(booking.checkOut).toLocaleDateString(),
+          reason: reason || 'No reason provided'
+        });
+      } catch (notificationError) {
+        console.error('Failed to send rejection notification:', notificationError);
+      }
+
+      // Send rejection email to guest
+      try {
+        await sendTemplatedEmail(booking.guest.email, 'bookingRejected', {
+          name: booking.guest.firstName,
+          bookingDetails: {
+            propertyName: booking.property.title,
+            checkIn: new Date(booking.checkIn).toLocaleDateString(),
+            checkOut: new Date(booking.checkOut).toLocaleDateString()
+          },
+          reason: reason || ''
+        });
+
+        console.log(`Booking rejection email sent to ${booking.guest.email}`);
+      } catch (emailError) {
+        console.error('Failed to send booking rejection email:', emailError);
+      }
     }
 
+    // Reload booking with updated data
     await booking.populate([
-      { path: 'property', select: 'title location' },
+      { path: 'property', select: 'title location host' },
       { path: 'guest', select: 'firstName lastName email' },
     ]);
 
-    res.json(booking);
+    res.json({
+      message: `Booking ${action}ed successfully`,
+      booking: booking
+    });
   } catch (error) {
     console.error('❌ Host approval error:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
+    res.status(500).json({ 
+      message: error.message.includes('Invalid status transition') 
+        ? error.message 
+        : 'Server error', 
+      error: error.message 
+    });
   }
 });
 

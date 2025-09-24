@@ -244,28 +244,199 @@ const emailTemplates = {
     text: `Hi ${name}! Your booking for ${bookingDetails.propertyName} is confirmed.`,
   }),
 
-  // Host notification template
-  hostBookingNotification: (name, bookingDetails) => ({
-    subject: '📅 New Booking Received',
+  // Host booking request notification (30 minutes to approve)
+  hostBookingRequest: (name, bookingDetails, approvalLink, expiryTime) => ({
+    subject: '⏰ New Booking Request - Action Required',
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
         <div style="text-align: center; margin-bottom: 30px;">
-          <h1 style="color: #ff5a5f;">🏠 New Booking Alert!</h1>
+          <h1 style="color: #ff5a5f;">🏠 New Booking Request!</h1>
+          <p style="color: #dc3545; font-weight: bold; font-size: 18px;">⏰ ${expiryTime} to respond</p>
         </div>
         
-        <div style="background-color: #cce5ff; padding: 30px; border-radius: 10px;">
-          <h2 style="color: #004085;">Hi ${name}!</h2>
+        <div style="background-color: #fff3cd; border: 1px solid #ffeaa7; padding: 30px; border-radius: 10px; margin-bottom: 20px;">
+          <h2 style="color: #856404; margin-bottom: 20px;">Hi ${name}!</h2>
+          <p style="color: #856404; line-height: 1.6; margin-bottom: 20px;">
+            You have a new booking request for your property. Please review and respond within ${expiryTime}.
+          </p>
+          
+          <div style="background-color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h3 style="color: #333; margin-bottom: 15px;">Booking Details:</h3>
+            <p style="margin: 8px 0;"><strong>Property:</strong> ${bookingDetails.propertyName}</p>
+            <p style="margin: 8px 0;"><strong>Guest:</strong> ${bookingDetails.guestName}</p>
+            <p style="margin: 8px 0;"><strong>Check-in:</strong> ${bookingDetails.checkIn}</p>
+            <p style="margin: 8px 0;"><strong>Check-out:</strong> ${bookingDetails.checkOut}</p>
+            <p style="margin: 8px 0;"><strong>Guests:</strong> ${bookingDetails.guests}</p>
+            <p style="margin: 8px 0;"><strong>Total Amount:</strong> ₦${bookingDetails.amount}</p>
+            <p style="margin: 8px 0;"><strong>Booking ID:</strong> ${bookingDetails.bookingId}</p>
+          </div>
+          
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${approvalLink}" 
+               style="background-color: #28a745; color: white; padding: 15px 30px; 
+                      text-decoration: none; border-radius: 8px; display: inline-block;
+                      font-weight: bold; font-size: 16px; margin-right: 10px;">
+              ✅ Review & Approve
+            </a>
+          </div>
+          
+          <p style="color: #856404; font-size: 14px; text-align: center; margin: 15px 0;">
+            Or copy and paste this link: <br>
+            <span style="word-break: break-all;">${approvalLink}</span>
+          </p>
+        </div>
+        
+        <div style="background-color: #f8d7da; border: 1px solid #f5c6cb; padding: 20px; border-radius: 8px;">
+          <p style="color: #721c24; font-size: 14px; margin: 0; text-align: center;">
+            ⚠️ <strong>Important:</strong> If you don't respond within ${expiryTime}, 
+            the booking request will be automatically rejected.
+          </p>
+        </div>
+      </div>
+    `,
+    text: `Hi ${name}! New booking request from ${bookingDetails.guestName} for ${bookingDetails.propertyName}. You have ${expiryTime} to respond. Visit: ${approvalLink}`,
+  }),
+
+  // Host booking notification (confirmed booking)
+  hostBookingNotification: (name, bookingDetails) => ({
+    subject: '✅ Booking Confirmed for Your Property',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <h1 style="color: #28a745;">✅ Booking Confirmed!</h1>
+        </div>
+        
+        <div style="background-color: #d4edda; border: 1px solid #c3e6cb; padding: 30px; border-radius: 10px;">
+          <h2 style="color: #155724; margin-bottom: 20px;">Hi ${name}!</h2>
+          <p style="color: #155724; line-height: 1.6; margin-bottom: 20px;">
+            Great news! A booking for your property has been confirmed and paid for.
+          </p>
+          
           <div style="background-color: white; padding: 20px; border-radius: 8px;">
-            <h3 style="color: #333;">Booking Details:</h3>
-            <p><strong>Guest:</strong> ${bookingDetails.guestName}</p>
-            <p><strong>Check-in:</strong> ${bookingDetails.checkIn}</p>
-            <p><strong>Check-out:</strong> ${bookingDetails.checkOut}</p>
-            <p><strong>Amount:</strong> ₦${bookingDetails.amount}</p>
+            <h3 style="color: #333; margin-bottom: 15px;">Confirmed Booking Details:</h3>
+            <p style="margin: 8px 0;"><strong>Property:</strong> ${bookingDetails.propertyName}</p>
+            <p style="margin: 8px 0;"><strong>Guest:</strong> ${bookingDetails.guestName}</p>
+            <p style="margin: 8px 0;"><strong>Check-in:</strong> ${bookingDetails.checkIn}</p>
+            <p style="margin: 8px 0;"><strong>Check-out:</strong> ${bookingDetails.checkOut}</p>
+            <p style="margin: 8px 0;"><strong>Total Amount:</strong> ₦${bookingDetails.amount}</p>
+            <p style="margin: 8px 0;"><strong>Your Earnings (96%):</strong> ₦${Math.round(bookingDetails.amount * 0.96)}</p>
           </div>
         </div>
       </div>
     `,
-    text: `Hi ${name}! You have a new booking from ${bookingDetails.guestName}.`,
+    text: `Hi ${name}! Booking confirmed for ${bookingDetails.propertyName} by ${bookingDetails.guestName}. You'll earn ₦${Math.round(bookingDetails.amount * 0.96)}.`,
+  }),
+
+  // Booking approved by host notification (to guest)
+  bookingApproved: (name, bookingDetails, paymentLink) => ({
+    subject: '🎉 Your Booking Request Approved!',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <h1 style="color: #28a745;">🎉 Booking Approved!</h1>
+        </div>
+        
+        <div style="background-color: #d4edda; border: 1px solid #c3e6cb; padding: 30px; border-radius: 10px; margin-bottom: 20px;">
+          <h2 style="color: #155724; margin-bottom: 20px;">Hi ${name}!</h2>
+          <p style="color: #155724; line-height: 1.6; margin-bottom: 20px;">
+            Great news! The host has approved your booking request. Now you can complete your payment to confirm your stay.
+          </p>
+          
+          <div style="background-color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h3 style="color: #333; margin-bottom: 15px;">Approved Booking Details:</h3>
+            <p style="margin: 8px 0;"><strong>Property:</strong> ${bookingDetails.propertyName}</p>
+            <p style="margin: 8px 0;"><strong>Check-in:</strong> ${bookingDetails.checkIn}</p>
+            <p style="margin: 8px 0;"><strong>Check-out:</strong> ${bookingDetails.checkOut}</p>
+            <p style="margin: 8px 0;"><strong>Total Amount:</strong> ₦${bookingDetails.amount}</p>
+          </div>
+          
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${paymentLink}" 
+               style="background-color: #ff5a5f; color: white; padding: 15px 30px; 
+                      text-decoration: none; border-radius: 8px; display: inline-block;
+                      font-weight: bold; font-size: 16px;">
+              💳 Complete Payment
+            </a>
+          </div>
+        </div>
+        
+        <div style="background-color: #cce5ff; border: 1px solid #b3d9ff; padding: 20px; border-radius: 8px;">
+          <p style="color: #004085; font-size: 14px; margin: 0; text-align: center;">
+            📱 You'll receive your booking confirmation and check-in details after payment.
+          </p>
+        </div>
+      </div>
+    `,
+    text: `Hi ${name}! Your booking request for ${bookingDetails.propertyName} has been approved! Complete payment: ${paymentLink}`,
+  }),
+
+  // Booking rejected by host notification (to guest)  
+  bookingRejected: (name, bookingDetails, reason) => ({
+    subject: '❌ Booking Request Not Approved',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <h1 style="color: #dc3545;">❌ Booking Request Update</h1>
+        </div>
+        
+        <div style="background-color: #f8d7da; border: 1px solid #f5c6cb; padding: 30px; border-radius: 10px;">
+          <h2 style="color: #721c24; margin-bottom: 20px;">Hi ${name},</h2>
+          <p style="color: #721c24; line-height: 1.6; margin-bottom: 20px;">
+            Unfortunately, your booking request was not approved by the host.
+          </p>
+          
+          <div style="background-color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h3 style="color: #333; margin-bottom: 15px;">Booking Details:</h3>
+            <p style="margin: 8px 0;"><strong>Property:</strong> ${bookingDetails.propertyName}</p>
+            <p style="margin: 8px 0;"><strong>Check-in:</strong> ${bookingDetails.checkIn}</p>
+            <p style="margin: 8px 0;"><strong>Check-out:</strong> ${bookingDetails.checkOut}</p>
+            ${reason ? `<p style="margin: 8px 0;"><strong>Reason:</strong> ${reason}</p>` : ''}
+          </div>
+          
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}" 
+               style="background-color: #ff5a5f; color: white; padding: 12px 25px; 
+                      text-decoration: none; border-radius: 8px; display: inline-block;
+                      font-weight: bold;">
+              🔍 Find Other Properties
+            </a>
+          </div>
+        </div>
+      </div>
+    `,
+    text: `Hi ${name}, your booking request for ${bookingDetails.propertyName} was not approved. ${reason ? 'Reason: ' + reason : ''}`,
+  }),
+
+  // Booking timeout notification (to guest)
+  bookingTimeout: (name, propertyName, bookingId) => ({
+    subject: '⏰ Booking Request Expired',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+          <h1 style="color: #ffc107;">⏰ Booking Request Expired</h1>
+        </div>
+        
+        <div style="background-color: #fff3cd; border: 1px solid #ffeaa7; padding: 30px; border-radius: 10px;">
+          <h2 style="color: #856404; margin-bottom: 20px;">Hi ${name},</h2>
+          <p style="color: #856404; line-height: 1.6; margin-bottom: 20px;">
+            Your booking request for <strong>${propertyName}</strong> has expired as the host didn't respond within the 30-minute window.
+          </p>
+          <p style="color: #856404; line-height: 1.6;">
+            Don't worry! You can make a new booking request for this or other properties.
+          </p>
+          
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}" 
+               style="background-color: #ff5a5f; color: white; padding: 12px 25px; 
+                      text-decoration: none; border-radius: 8px; display: inline-block;
+                      font-weight: bold;">
+              🔍 Browse Properties
+            </a>
+          </div>
+        </div>
+      </div>
+    `,
+    text: `Hi ${name}, your booking request for ${propertyName} has expired. The host didn't respond within 30 minutes.`,
   }),
 };
 
@@ -281,12 +452,21 @@ const sendTemplatedEmail = async (to, templateName, data) => {
     case 'resetPassword':
       template = emailTemplates[templateName](data.name, data.url);
       break;
-    case 'passwordChangeSuccess':
-      template = emailTemplates[templateName](data.name, data.bookingDetails);
+    case 'hostBookingRequest':
+      template = emailTemplates[templateName](data.name, data.bookingDetails, data.approvalLink, data.expiryTime);
+      break;
+    case 'bookingApproved':
+      template = emailTemplates[templateName](data.name, data.bookingDetails, data.paymentLink);
+      break;
+    case 'bookingRejected':
+      template = emailTemplates[templateName](data.name, data.bookingDetails, data.reason);
+      break;
+    case 'bookingTimeout':
+      template = emailTemplates[templateName](data.name, data.propertyName, data.bookingId);
       break;
     case 'bookingConfirmation':
     case 'hostBookingNotification':
-      template = emailTemplates[templateName](data.name, data.userDetails);
+      template = emailTemplates[templateName](data.name, data.bookingDetails);
       break;
     default:
       template = emailTemplates[templateName](data.name);

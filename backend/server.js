@@ -62,6 +62,7 @@ const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const propertyRoutes = require('./routes/properties');
 const bookingRoutes = require('./routes/bookings');
+const notificationRoutes = require('./routes/notifications');
 
 // Handle uncaught exceptions
 handleUncaughtException();
@@ -194,6 +195,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/properties', propertyRoutes);
 app.use('/api/bookings', bookingRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Try to load optional routes (only if they exist)
 try {

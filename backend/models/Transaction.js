@@ -203,8 +203,8 @@ transactionSchema.methods.generateReceiptNumber = function () {
 // Calculate platform fees
 transactionSchema.methods.calculateFees = function (amount, feeConfig = {}) {
   const {
-    platformFeeRate = 0.1, // 10% platform fee
-    paymentProcessingRate = 0.025, // 2.5% payment processing
+    platformFeeRate = 0.04, // 4% platform fee
+    paymentProcessingRate = 0.015, // 1.5% payment processing
     fixedFee = 100, // Fixed fee in kobo (₦1)
   } = feeConfig;
 
